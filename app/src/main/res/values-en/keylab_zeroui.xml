@@ -1,0 +1,8 @@
+<resources>
+    <string name="zero_key_status_section">Status</string>
+    <string name="zero_key_enable">Enable custom actions</string>
+    <string name="zero_key_enable_summary">This is a configuration switch; operation depends on the framework and scope.</string>
+    <string name="zero_key_gestures">Side-key gestures</string>
+    <string name="zero_key_diagnostics_summary">Diagnostics, combinations and scope</string>
+    <string name="zero_key_title">Key Lab</string>
+</resources>

@@ -1,0 +1,50 @@
+import com.slimenull.customsidebuttonfunctions.xposed.TaskWindowGuard;
+import com.slimenull.customsidebuttonfunctions.xposed.TaskWindowGuard.Result;
+import com.slimenull.customsidebuttonfunctions.xposed.TaskWindowGuard.Snapshot;
+
+public class TaskWindowGuardTest {
+    static Snapshot snap(int id,int user,int current,int display,int type,int mode,String component,boolean visible,boolean interactive,boolean unlocked,boolean restricted,boolean supports) {
+        return new Snapshot(id,user,current,display,type,mode,component,visible,interactive,unlocked,restricted,supports);
+    }
+    static Snapshot good(int id,int mode) { return snap(id,0,0,0,1,mode,"com.example/.Main",true,true,true,false,true); }
+    static void check(boolean b,String m) { if(!b) throw new AssertionError(m); }
+    static class Fake implements TaskWindowGuard.Backend { int calls,task; boolean entering,answer=true,throwAfter=false;
+        public boolean toggle(Snapshot target, boolean enter) { calls++;task=target.taskId;entering=enter;if(throwAfter)throw new RuntimeException();return answer; } }
+    static void denied(Snapshot s) { Fake f=new Fake(); check(TaskWindowGuard.request(()->s,f)==Result.UNSAFE_OR_UNSUPPORTED,"deny");check(f.calls==0,"must not invoke"); }
+    public static void main(String[] args) {
+        Fake f=new Fake(); check(TaskWindowGuard.request(()->good(42,1),f)==Result.REQUESTED,"enter"); check(f.calls==1&&f.task==42&&f.entering,"exact task enter");
+        f=new Fake(); Fake g=f; check(TaskWindowGuard.request(()->good(42,100),g)==Result.REQUESTED,"exit");check(!g.entering&&g.task==42,"exact task exit");
+        denied(null);denied(snap(1,0,0,0,1,1,"x",false,true,true,false,true));
+        denied(snap(1,0,0,0,1,1,"x",true,false,true,false,true));
+        denied(snap(1,0,0,0,1,1,"x",true,true,false,false,true));
+        denied(snap(1,0,0,0,1,1,"x",true,true,true,true,true));
+        denied(snap(1,1,0,0,1,1,"x",true,true,true,false,true));
+        denied(snap(1,0,0,1,1,1,"x",true,true,true,false,true));
+        denied(snap(1,0,0,0,2,1,"x",true,true,true,false,true));
+        denied(snap(1,0,0,0,1,5,"x",true,true,true,false,true));
+        denied(snap(1,0,0,0,1,1,"x",true,true,true,false,false));
+        denied(snap(-1,0,0,0,1,1,"x",true,true,true,false,true));
+        denied(snap(1,0,0,0,1,1,"",true,true,true,false,true));
+        final int[] n={0}; Fake changed=new Fake(); check(TaskWindowGuard.request(()-> ++n[0]==1?good(7,1):good(8,1),changed)==Result.TARGET_CHANGED,"task changed"); check(changed.calls==0,"changed must not invoke");
+        n[0]=0; check(TaskWindowGuard.request(()-> ++n[0]==1?good(7,1):good(7,100),changed)==Result.TARGET_CHANGED,"mode changed");
+        Fake fail=new Fake();fail.throwAfter=true;check(TaskWindowGuard.request(()->good(3,1),fail)==Result.FAILED&&fail.calls==1,"no retry after throw");
+        Fake reject=new Fake();reject.answer=false;check(TaskWindowGuard.request(()->good(3,1),reject)==Result.REJECTED&&reject.calls==1,"no retry after false");
+        check(TaskWindowGuard.stillMatches(good(4,1),good(4,1)),"revalidation same");
+        check(!TaskWindowGuard.stillMatches(good(4,1),good(5,1)),"revalidation changed");
+        check(!TaskWindowGuard.stillMatches(good(4,1),null),"revalidation missing");
+        var accepted = TaskWindowGuard.requestWithTarget(()->good(12,1),new Fake());
+        check(accepted.result==Result.REQUESTED && accepted.requestedTarget.taskId==12,"accepted retains requested task");
+        check(TaskWindowGuard.transitionObserved(accepted.requestedTarget,good(12,100)),"same task entered small window");
+        check(TaskWindowGuard.transitionObserved(good(12,100),good(12,1)),"same task returned fullscreen");
+        check(!TaskWindowGuard.transitionObserved(good(12,1),good(12,1)),"acceptance alone not observed transition");
+        check(!TaskWindowGuard.transitionObserved(good(12,1),good(13,100)),"different task not success");
+        check(!TaskWindowGuard.transitionObserved(good(12,1),snap(12,0,0,0,1,100,"other/.Main",true,true,true,false,true)),"different top activity not success");
+        check(!TaskWindowGuard.transitionObserved(good(12,1),snap(12,1,0,0,1,100,"com.example/.Main",true,true,true,false,true)),"other user not success");
+        check(!TaskWindowGuard.transitionObserved(good(12,1),snap(12,0,0,0,1,100,"com.example/.Main",false,true,true,false,true)),"invisible not success");
+        check(!TaskWindowGuard.transitionObserved(good(12,1),null),"missing not success");
+        check(TaskWindowGuard.requestWithTarget(()->good(12,1),reject).requestedTarget==null,"rejection has no verified target");
+        check(TaskWindowGuard.request(null,reject)==Result.SERVICE_UNAVAILABLE,"unavailable");
+        check(TaskWindowGuard.request(()->{throw new Exception();},reject)==Result.FAILED,"probe failed");
+        System.out.println("TaskWindowGuard: request guards and exact-task postcondition checks passed");
+    }
+}

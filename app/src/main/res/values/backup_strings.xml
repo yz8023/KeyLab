@@ -1,0 +1,35 @@
+<resources>
+    <string name="backup_title">配置备份</string>
+    <string name="backup_summary">导出或导入按键配置</string>
+    <string name="backup_section">配置文件</string>
+    <string name="backup_description">备份包含动作参数与 Shell 命令等敏感内容，请妥善保管。外观设置和系统权限不包含在备份中。</string>
+    <string name="backup_export">导出配置</string>
+    <string name="backup_import">导入配置</string>
+    <string name="backup_export_confirm">备份文件可能包含 Shell 命令、快捷入口及其他敏感信息。请选择可信的位置保存。</string>
+    <string name="backup_confirm_title">确认导入配置？</string>
+    <string name="backup_confirm_text">导入将替换现有按键配置，并将本地总开关设为关闭。请先核对导入文件中的命令；远程同步失败时，正在运行的模块可能仍使用旧配置。建议先导出当前配置。</string>
+    <string name="backup_cancel">取消</string>
+    <string name="backup_continue">继续</string>
+    <string name="backup_apply">导入</string>
+    <string name="backup_export_success">备份文件已写入。</string>
+    <string name="backup_export_error">导出失败，请检查文件位置和权限。</string>
+    <string name="backup_import_error">导入失败：文件无效、不兼容或超过大小限制，现有配置未更改。</string>
+    <string name="backup_local_failed">本地持久化失败；内存中的配置状态可能已改变，但未安排远程同步。请检查存储空间，并重新启动应用核对配置。运行中的模块可能仍使用旧配置。</string>
+    <string name="backup_local_only">已保存到本地并关闭本地总开关，但未同步到框架；模块可能仍运行旧配置，请检查框架状态。</string>
+    <string name="backup_success">已导入并同步到框架，本地总开关保持关闭。</string>
+    <string name="backup_loading">正在处理文件…</string>
+    <string name="diag_guided_title">逐个按键引导检测</string>
+    <string name="combo_power_safety_disabled">为保护系统截图和紧急功能，暂不接管电源键；原配置会保留但不执行。</string>
+    <string name="backup_command_count">文件中保存的 Shell 命令：%1$d 条（包括未选中的动作参数）。</string>
+    <string name="backup_command_preview_note">预览中的反斜杠、换行和不可见控制字符已转义；先核对后再导入。</string>
+    <string name="backup_command_truncated">预览过长，未完整显示。请先在可信的文本编辑器中检查原始文件。</string>
+    <string name="action_lock_screen_title">锁屏（实验）</string>
+    <string name="action_lock_screen_desc">请求系统锁屏；私有接口可能不可用，效果未验证</string>
+    <string name="action_quick_settings_title">打开控制中心（实验）</string>
+    <string name="action_quick_settings_desc">请求展开系统快捷设置；部分系统可能不支持</string>
+    <string name="diag_camera_comparison_missing">拍照键方向对照：信息不足。旧报告需要重新检测三项；候选不是方向证明。</string>
+    <string name="diag_camera_comparison_ambiguous">拍照键方向对照：至少两项存在相同的 keyCode / scanCode 候选，无法可靠区分方向；不要据此配置滑动。</string>
+    <string name="diag_camera_comparison_different">拍照键方向对照：三项候选不同，但不证明真实方向，仍需重复测试及其他输入来源验证。</string>
+    <string name="option_allow_screen_off">允许息屏时执行</string>
+    <string name="option_allow_screen_off_summary">与唤醒屏幕分开设置；仅用于此侧键的简单手势，关闭后仍可能吞掉原按键。全局唤醒设置也可能唤醒屏幕；均需设备验证。</string>
+</resources>
