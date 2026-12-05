@@ -7,6 +7,8 @@ data class AppSettings(
     val diagnosticEnabled: Boolean = false,
     // Explicit opt-in: old four-key drafts must never become active after update.
     val standardVolumeShortcutsEnabled: Boolean = false,
+    val cameraSlideActionsEnabled: Boolean = false,
+    val multiKeyActionsEnabled: Boolean = false,
     val physicalKeys: PhysicalKeyProfiles = PhysicalKeyProfiles(),
     val keyCode: Int = 735,
     val inputDevicePath: String = "/dev/input/event0",

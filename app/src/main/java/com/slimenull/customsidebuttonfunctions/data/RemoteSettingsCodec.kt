@@ -26,6 +26,10 @@ internal object RemoteSettingsCodec {
         require(json.opt("enabled") is Boolean) { "Invalid or absent master switch" }
         if (json.has("standard_volume_shortcuts_enabled"))
             require(json.opt("standard_volume_shortcuts_enabled") is Boolean) { "Invalid volume shortcut switch" }
+        if (json.has("camera_slide_actions_enabled"))
+            require(json.opt("camera_slide_actions_enabled") is Boolean) { "Invalid camera slide switch" }
+        if (json.has("multi_key_actions_enabled"))
+            require(json.opt("multi_key_actions_enabled") is Boolean) { "Invalid multi-key switch" }
         // Missing legacy fields keep their old defaults, but a present unsupported
         // action must never silently turn into the default ringer action.
         for (key in listOf("single_action", "double_action", "long_action")) {

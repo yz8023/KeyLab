@@ -37,6 +37,7 @@ import com.slimenull.customsidebuttonfunctions.data.XposedServiceManager
 import com.slimenull.customsidebuttonfunctions.gesture.AutoKeyAnalyzer
 import com.slimenull.customsidebuttonfunctions.gesture.RawKeyPairAnalyzer
 import com.slimenull.customsidebuttonfunctions.gesture.VolumeStatusLog
+import com.slimenull.customsidebuttonfunctions.gesture.ActionRouteStatusLog
 import com.slimenull.customsidebuttonfunctions.gesture.KeyPairAudit
 import com.slimenull.customsidebuttonfunctions.model.AppSettings
 import kotlinx.coroutines.Dispatchers
@@ -239,6 +240,9 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                                 val volumeMessages = withContext(Dispatchers.Default) {
                                     VolumeStatusLog.events(read.output + "\n" + streaming.text, began, ended)
                                 }
+                                val actionMessages = withContext(Dispatchers.Default) {
+                                    ActionRouteStatusLog.events(read.output + "\n" + streaming.text, began, ended)
+                                }
                                 val status = streaming.status
                                 report = context.getString(R.string.auto_diag_live_status, context.getString(liveStatusRes(status))) + "\n" +
                                     buildAutoReport(context, combined, began, ended) + buildString {
@@ -246,6 +250,9 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                                         appendLine("=== Volume route status (logcat is unauthenticated; not proof of operation) ===")
                                         if (volumeMessages.isEmpty()) appendLine("(no retained status messages)")
                                         else volumeMessages.forEach { appendLine(it) }
+                                        appendLine("=== Action dispatch and window result (unauthenticated logcat; dispatch is not success) ===")
+                                        if (actionMessages.isEmpty()) appendLine("(no retained action status messages)")
+                                        else actionMessages.forEach { appendLine(it) }
                                         appendLine("=== Optional user markers (labels are user claims, not proof) ===")
                                         append(sessionMarkers.ifEmpty { "(none)\n" })
                                         appendLine("=== Raw EV_KEY pairs (same device and code; not a physical or gesture identification) ===")

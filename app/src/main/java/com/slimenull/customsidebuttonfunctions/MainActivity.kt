@@ -337,6 +337,9 @@ private fun GestureScreen(
                 item { Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                     InfoCard(stringResource(R.string.task_window_runtime_warning))
                 } }
+                item { com.zeroui.kit.components.ListCard(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    WindowActionEditor(custom) { persist(updateCustom(kind, settings, it)) }
+                } }
             }
             if (action in listOf(ActionType.XIAOBU_SHORTCUT, ActionType.CUSTOM_ACTIVITY, ActionType.CUSTOM_URL, ActionType.SHELL_COMMAND)) {
                 item { Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -603,6 +606,9 @@ private fun MorseBindingEditorDialog(
                 if (action in listOf(ActionType.XIAOBU_SHORTCUT, ActionType.CUSTOM_ACTIVITY,
                         ActionType.CUSTOM_URL, ActionType.SHELL_COMMAND)) {
                     CustomActionEditor(action, custom) { custom = it }
+                }
+                if (action == ActionType.TOGGLE_CURRENT_TASK_WINDOW) {
+                    com.zeroui.kit.components.ListCard { WindowActionEditor(custom) { custom = it } }
                 }
                 SectionLabel(stringResource(R.string.section_options))
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = com.zeroui.kit.theme.ZeroTheme.colors.card)) {
@@ -1798,7 +1804,7 @@ private fun actionIcon(action: ActionType): ImageVector = when (action) {
     ActionType.SCREENSHOT -> Icons.Default.CropFree
     ActionType.LOCK_SCREEN -> Icons.Default.Lock
     ActionType.QUICK_SETTINGS -> Icons.Default.Tune
-    ActionType.TOGGLE_CURRENT_TASK_WINDOW -> Icons.Default.CropFree
+    ActionType.TOGGLE_CURRENT_TASK_WINDOW, ActionType.RESTORE_VISIBLE_SMALL_WINDOW, ActionType.SWAP_CURRENT_WITH_SMALL, ActionType.HIDE_SMALL_WINDOW_BACKGROUND, ActionType.NATIVE_MINIMIZE_SMALL_WINDOW -> Icons.Default.CropFree
     ActionType.COMMON_FUNCTION -> Icons.Default.Tune
     ActionType.XIAOBU_SHORTCUT -> Icons.Default.Tune
     ActionType.CUSTOM_ACTIVITY -> Icons.Default.Code

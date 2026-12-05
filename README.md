@@ -1,16 +1,14 @@
-# KeyLab
+# KeyLab — 交接中的实验项目
 
-Android / LSPosed 侧键功能项目，界面基于 ZeroUI 模板。
+> **0.7.1 是未完成、未实机验证的实验集成版，不是正式成品。** 请先阅读 [项目接手说明](项目接手说明.md)。拍照键自定义变焦没有接入；四键、组合和小窗新功能的目标设备效果及安全性均未证实。实验开关默认关闭。
 
-> **开发中，尚无正式版本。** 目前四键、拍照键滑动变焦、系统安全组合及同任务小窗切换尚未在目标设备完成验证。滑动变焦的执行器尚未连接实际滑动事件；不能认为已经可用。历史侧键与光标路径也不能保证兼容所有系统组合。请勿将此源码或构建结果视为正式发布。
+KeyLab 是通过 Xposed/LSPosed 在 Android 系统框架中处理侧键动作的主模块。这个仓库不提供独立诊断应用。设置 UI 使用 Compose，项目还包含纯 JVM 测试。
 
-## 开发和测试
+- [接手说明：需求、已知事实、风险、架构、构建和后续清单](项目接手说明.md)
+- [实验版本说明](实验版本说明.md)
+- 应用 ID：`com.arena.sidekeylab`；Kotlin/Java 命名空间：`com.slimenull.customsidebuttonfunctions`。
+- 需要 Java 21、Gradle 9.3.1、Android SDK API 37；主模块 minSdk 26、targetSdk 35。
+- 运行 `./gradlew :app:testDebugUnitTest` 和 `./gradlew :app:assembleRelease`；也可运行 `bash tests/run-pure-tests.sh`。
+- 正式签名材料、设备日志和用户私有资料不在此仓库，请通过安全的私下渠道转交。
 
-需要 JDK 21、Android SDK 和 Gradle Wrapper。Android 单元测试：`./gradlew :app:testDebugUnitTest`；纯 Java 逻辑测试：`sh tests/run-pure-tests.sh`。这些测试不替代实机验证。
-
-源码不包含设备报告、设备厂商提取文件、个人交接材料或签名密钥。应用签名使用者应自行安全管理；不同签名无法覆盖安装已有应用。请勿将密钥加入仓库。
-
-## 署名和许可
-
-- 原始侧键项目：[SlimeNull/OppoCustomSideButtonFunctions](https://github.com/SlimeNull/OppoCustomSideButtonFunctions)，LGPL-3.0，详见 `LICENSE-LGPL-3.0.txt` 和应用内许可。
-- ZeroUI 模板及其他第三方依赖、组件和素材的署名与许可证详见 `THIRD_PARTY_NOTICES-ZeroUI.md` 与 `app/src/main/assets/licenses/`。仓库保留 GPL-3.0、LGPL-3.0 和 Apache-2.0 许可文本。
+许可及第三方说明见仓库中的 LICENSE 文件及 `THIRD_PARTY_NOTICES-ZeroUI.md`。

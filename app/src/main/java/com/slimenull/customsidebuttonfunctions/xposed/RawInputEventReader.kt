@@ -31,7 +31,8 @@ internal object RawInputEventReader {
                         val type = buffer.short
                         val code = buffer.short.toInt() and 0xffff
                         val value = buffer.int
-                        if (type == EV_KEY && com.slimenull.customsidebuttonfunctions.gesture.KeySafetyPolicy.matchesRaw(SettingsReader.peekKeyCode(), code)) {
+                        if (type == EV_KEY && !com.slimenull.customsidebuttonfunctions.gesture.CameraNativeInputPolicy.preserveRawKey(Build.MODEL, Build.VERSION.SDK_INT, code) &&
+                            com.slimenull.customsidebuttonfunctions.gesture.KeySafetyPolicy.matchesRaw(SettingsReader.peekKeyCode(), code)) {
                             when (value) {
                                 1 -> controller.onDown(SettingsReader.load(), executor, executor.isInteractive())
                                 0 -> controller.onUp(SettingsReader.load(), executor, executor.isInteractive())

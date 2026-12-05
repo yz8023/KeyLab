@@ -21,6 +21,18 @@ class SettingsBackupTest {
         block(root)
         return root.toString().toByteArray(Charsets.UTF_8)
     }
+    private fun makeV5(value: Any) {
+        when (value) {
+            is JSONObject -> {
+                value.remove("camera_slide_actions_enabled")
+                value.remove("multi_key_actions_enabled")
+                if (value.has("common_action") && value.has("activity_package") && value.has("shell_command"))
+                    listOf("window_bounds_enabled", "window_width_percent", "window_height_percent", "window_x_percent", "window_y_percent").forEach(value::remove)
+                value.keys().asSequence().toList().forEach { makeV5(value.get(it)) }
+            }
+            is org.json.JSONArray -> for (i in 0 until value.length()) makeV5(value.get(i))
+        }
+    }
     private fun rejected(bytes: ByteArray) {
         try { SettingsBackup.decode(bytes); fail("Must reject invalid backup") } catch (_: Exception) { }
     }
@@ -47,6 +59,7 @@ class SettingsBackupTest {
         old.put("version", 1)
         val json = old.getJSONObject("settings")
         listOf("single_allow_screen_off", "double_allow_screen_off", "long_allow_screen_off", "physical_keys", "standard_volume_shortcuts_enabled").forEach(json::remove)
+        makeV5(json)
         val result = SettingsBackup.decode(old.toString().toByteArray())
         assertEquals(sample.copy(enabled = false), result)
         assertTrue(result.singleAllowScreenOff && result.doubleAllowScreenOff && result.longAllowScreenOff)
@@ -73,6 +86,7 @@ class SettingsBackupTest {
     @Test fun version2MigratesWithEmptyDraftProfiles() {
         val root = JSONObject(String(SettingsBackup.encode(sample), Charsets.UTF_8))
         root.put("version", 2); root.getJSONObject("settings").remove("physical_keys"); root.getJSONObject("settings").remove("standard_volume_shortcuts_enabled")
+        makeV5(root.getJSONObject("settings"))
         assertEquals(sample.copy(enabled = false), SettingsBackup.decode(root.toString().toByteArray()))
     }
     @Test fun version2RejectsNewDraftFields() = rejected(changed { it.put("version", 2) })
@@ -90,6 +104,7 @@ class SettingsBackupTest {
         root.put("version", 3)
         root.getJSONObject("settings").remove("standard_volume_shortcuts_enabled")
         root.getJSONObject("settings").getJSONObject("physical_keys").remove("chords")
+        makeV5(root.getJSONObject("settings"))
         assertEquals(sample.copy(enabled = false), SettingsBackup.decode(root.toString().toByteArray()))
     }
     @Test fun version3CannotSmuggleChordFields() = rejected(changed { it.put("version", 3) })
@@ -102,7 +117,7 @@ class SettingsBackupTest {
     @Test fun partialChordObjectRejected() = rejected(changed {
         it.getJSONObject("settings").getJSONObject("physical_keys").getJSONObject("chords").remove("volume_up_down")
     })
-    @Test fun rejectUnknownVersion() = rejected(changed { it.put("version", 6) })
+    @Test fun rejectUnknownVersion() = rejected(changed { it.put("version", 8) })
     @Test fun rejectWrongFormat() = rejected(changed { it.put("format", "other") })
     @Test fun rejectMissingSettingsFields() = rejected(changed { it.getJSONObject("settings").remove("double_action") })
     @Test fun rejectUnknownSettingsFields() = rejected(changed { it.getJSONObject("settings").put("future_setting", true) })
@@ -121,6 +136,7 @@ class SettingsBackupTest {
     @Test fun version4NeverActivatesNewVolumeActions() {
         val root = org.json.JSONObject(String(SettingsBackup.encode(sample)))
         root.put("version", 4); root.getJSONObject("settings").remove("standard_volume_shortcuts_enabled")
+        makeV5(root.getJSONObject("settings"))
         assertFalse(SettingsBackup.decode(root.toString().toByteArray()).standardVolumeShortcutsEnabled)
     }
     @Test fun newVolumeOptInRoundTripsButMasterRemainsOff() {
@@ -128,5 +144,23 @@ class SettingsBackupTest {
         assertTrue(decoded.standardVolumeShortcutsEnabled); assertFalse(decoded.enabled)
     }
     @Test fun oldVersionRejectsVolumeOptInSmuggledField() = rejected(changed { it.put("version", 4) })
+    @Test fun windowAndSliderRoundTrip() {
+        val input = sample.copy(cameraSlideActionsEnabled=true, singleCustom=CustomActionSettings(windowBoundsEnabled=true, windowWidthPercent=15,windowHeightPercent=20,windowXPercent=0,windowYPercent=100))
+        assertEquals(input.copy(enabled=false),SettingsBackup.decode(SettingsBackup.encode(input)))
+    }
+    @Test fun v5MigratesWindowDefaultsAndSliderOff() {
+        val root=JSONObject(String(SettingsBackup.encode(sample),Charsets.UTF_8)); root.put("version",5); makeV5(root.getJSONObject("settings"))
+        assertEquals(sample.copy(enabled=false),SettingsBackup.decode(root.toString().toByteArray()))
+    }
+    @Test fun multiKeyOptInRoundTrips() {
+        val value = sample.copy(multiKeyActionsEnabled=true)
+        assertEquals(value.copy(enabled=false),SettingsBackup.decode(SettingsBackup.encode(value)))
+    }
+    @Test fun versionSixKeepsNewMultiKeyOff() {
+        val root=JSONObject(String(SettingsBackup.encode(sample),Charsets.UTF_8)); root.put("version",6)
+        root.getJSONObject("settings").remove("multi_key_actions_enabled")
+        assertFalse(SettingsBackup.decode(root.toString().toByteArray()).multiKeyActionsEnabled)
+    }
+    @Test fun partialWindowBoundsRejected() = rejected(changed { it.getJSONObject("settings").getJSONObject("single_custom").remove("window_y_percent") })
 
 }

@@ -1,6 +1,8 @@
 package com.slimenull.customsidebuttonfunctions.xposed
 
 import android.os.ParcelFileDescriptor
+import android.os.Build
+import com.slimenull.customsidebuttonfunctions.gesture.CameraNativeInputPolicy
 import com.slimenull.customsidebuttonfunctions.data.SettingsStore
 import com.slimenull.customsidebuttonfunctions.data.RemoteSettingsCodec
 import com.slimenull.customsidebuttonfunctions.model.AppSettings
@@ -50,6 +52,9 @@ internal object SettingsReader {
     }
 
     fun matches(event: KeyEvent, settings: AppSettings): Boolean {
+        // The explicitly opted-in passive multi-key route replaces old side-key ownership.
+        if (settings.multiKeyActionsEnabled && Build.MODEL == "PLG110" && Build.VERSION.SDK_INT == 36) return false
+        if (CameraNativeInputPolicy.preserveKeyEvent(Build.MODEL, Build.VERSION.SDK_INT, event.keyCode, event.scanCode)) return false
         return com.slimenull.customsidebuttonfunctions.gesture.KeySafetyPolicy.matches(
             settings.keyCode, event.keyCode, event.scanCode
         )

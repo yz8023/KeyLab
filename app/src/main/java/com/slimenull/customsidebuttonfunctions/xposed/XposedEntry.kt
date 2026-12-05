@@ -215,17 +215,23 @@ internal object SideKeyModule {
         val controller = SideKeyController()
         val actionExecutor = ActionExecutor()
         val sideGate = LegacySideEventGate()
+        RawCameraSlideObserver.start(controller)
         val volumeBridge by lazy { VolumePolicyBridge() }
         // Oplus routes its hardware shortcut through this vendor strategy before AOSP policy.
-        val oplusHookInstalled = installOplusStrategyHook(lpparam, controller, actionExecutor, sideGate)
+        val cameraSlideBridge = lazy { CameraSlideActionBridge(controller) }
+        val multiKeyBridge = MultiKeyPolicyBridge(controller)
+        val oplusHookInstalled = installOplusStrategyHook(lpparam, controller, actionExecutor, sideGate, cameraSlideBridge)
         val phoneHookInstalled = installPhoneWindowHook(
             lpparam,
             controller,
             actionExecutor,
             sideGate,
             volumeBridge = { volumeBridge },
+            cameraSlideBridge = cameraSlideBridge,
+            multiKeyBridge = multiKeyBridge,
             handleSideKey = !oplusHookInstalled
         )
+        if (phoneHookInstalled) MultiKeyRawReaders.start(multiKeyBridge)
         // Register cursor handling after combination handling so configured media chords win over
         // the optional volume-key cursor feature.
         CursorControlController().install(lpparam)
@@ -239,7 +245,8 @@ internal object SideKeyModule {
         lpparam: PackageHookParam,
         controller: SideKeyController,
         executor: ActionExecutor,
-        sideGate: LegacySideEventGate
+        sideGate: LegacySideEventGate,
+        cameraSlideBridge: Lazy<CameraSlideActionBridge>
     ): Boolean {
         return try {
             val strategyClass = XposedHelpers.findClass(
@@ -270,6 +277,11 @@ internal object SideKeyModule {
                         GestureDiagnosticHook.logEvent("vendor-strategy", event, settings.diagnosticEnabled)
                         if (settings.diagnosticEnabled && com.slimenull.customsidebuttonfunctions.gesture.SystemDiagnosticProtocol.permittedKey(event.keyCode)) {
                             runCatching { SystemDiagnosticRelay.observe(resolveContext(param.thisObject), "vendor-strategy", event, true) }
+                        }
+                        if (settings.cameraSlideActionsEnabled || cameraSlideBridge.isInitialized()) {
+                            runCatching { cameraSlideBridge.value.observe(resolveContext(param.thisObject), event, settings,
+                                (param.args[4] as? Boolean) == true) }
+                                .onFailure { XposedBridge.log("KeyLab slide hook failed: ${it.javaClass.simpleName}") }
                         }
                         val token = token(event)
                         val candidate = SettingsReader.matches(event, settings)
@@ -304,6 +316,8 @@ internal object SideKeyModule {
         executor: ActionExecutor,
         sideGate: LegacySideEventGate,
         volumeBridge: () -> VolumePolicyBridge,
+        cameraSlideBridge: Lazy<CameraSlideActionBridge>,
+        multiKeyBridge: MultiKeyPolicyBridge,
         handleSideKey: Boolean
     ): Boolean {
         val classNames = listOf(
@@ -331,11 +345,16 @@ internal object SideKeyModule {
                             if (event.keyCode == KeyEvent.KEYCODE_POWER) {
                                 // Update the passive power fence before remote-file I/O.
                                 if (policyFlags != null) runCatching { volumeBridge().observe(event, policyFlags, false) }
+                                multiKeyBridge.power(event)
                                 controller.observePowerEvent(event)
+                                if (event.action == KeyEvent.ACTION_DOWN) RawCameraSlideObserver.cancelOnPower()
+                                if (event.action == KeyEvent.ACTION_DOWN && cameraSlideBridge.isInitialized())
+                                    runCatching { cameraSlideBridge.value.cancelOnPower() }
                             }
                             val settings = SettingsReader.load()
                             if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && policyFlags != null) {
-                                runCatching { volumeBridge().observe(event, policyFlags, settings.standardVolumeShortcutsEnabled) }
+                                if (settings.multiKeyActionsEnabled) runCatching { multiKeyBridge.volume(event, policyFlags, true) }
+                                else runCatching { volumeBridge().observe(event, policyFlags, settings.standardVolumeShortcutsEnabled) }
                             }
                             GestureDiagnosticHook.logEvent("policy", event, settings.diagnosticEnabled)
                             if (settings.diagnosticEnabled && com.slimenull.customsidebuttonfunctions.gesture.SystemDiagnosticProtocol.permittedKey(event.keyCode)) {

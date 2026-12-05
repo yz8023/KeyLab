@@ -139,8 +139,12 @@ internal class ActionExecutor {
         settings: AppSettings,
         interactive: Boolean = true,
         wakeScreen: Boolean = false,
-        vibrationEnabled: Boolean = settings.vibrationEnabled
+        vibrationEnabled: Boolean = settings.vibrationEnabled,
+        route: ActionDispatchRoute
     ) {
+        if (settings.diagnosticEnabled) runCatching {
+            Log.i("KeyLabDiag", "action_route route=$route action=${action.name} uptime=${android.os.SystemClock.uptimeMillis()}")
+        }
         XposedBridge.log("CustomSideButtonFunctions: executing action=$action")
         val currentContext = context ?: resolveSystemContext()?.also { context = it } ?: return
         runCatching {
@@ -161,8 +165,12 @@ internal class ActionExecutor {
                 ActionType.FLASHLIGHT -> toggleTorch(currentContext)
                 ActionType.RECORDING -> toggleRecording(currentContext)
                 ActionType.SCREENSHOT -> requestScreenshot(currentContext)
-                ActionType.TOGGLE_CURRENT_TASK_WINDOW -> {
-                    requestCurrentTaskWindow(currentContext, settings, vibrationEnabled)
+                ActionType.SWAP_CURRENT_WITH_SMALL, ActionType.HIDE_SMALL_WINDOW_BACKGROUND, ActionType.NATIVE_MINIMIZE_SMALL_WINDOW -> {
+                    requestWindowSwap(currentContext, settings, vibrationEnabled, action)
+                    return
+                }
+                ActionType.TOGGLE_CURRENT_TASK_WINDOW, ActionType.RESTORE_VISIBLE_SMALL_WINDOW -> {
+                    requestCurrentTaskWindow(currentContext, settings, custom, vibrationEnabled, action == ActionType.RESTORE_VISIBLE_SMALL_WINDOW)
                     return
                 }
                 ActionType.LOCK_SCREEN, ActionType.QUICK_SETTINGS -> {
@@ -186,8 +194,40 @@ internal class ActionExecutor {
         }.onXposedFailure("execute action")
     }
 
+    private fun requestWindowSwap(context: Context, settings: AppSettings, vibrationEnabled: Boolean, windowAction: ActionType) {
+        val chinese = java.util.Locale.getDefault().language == "zh"
+        if (!windowTaskPending.compareAndSet(false, true)) {
+            showToast(context, if (chinese) "小窗请求处理中" else "Window request pending"); return
+        }
+        try {
+            windowWorker.execute {
+                try {
+                    val result = when (windowAction) {
+                        ActionType.HIDE_SMALL_WINDOW_BACKGROUND -> CurrentTaskWindowAction.hideSmallInBackground(context, settings)
+                        ActionType.NATIVE_MINIMIZE_SMALL_WINDOW -> CurrentTaskWindowAction.minimizeSmall(context, settings)
+                        else -> CurrentTaskWindowAction.swap(context, settings)
+                    }
+                    XposedBridge.log("CustomSideButtonFunctions: task-window swap=$result")
+                    if (settings.diagnosticEnabled) runCatching {
+                        Log.i("KeyLabDiag", "swap_result result=${result.name} uptime=${android.os.SystemClock.uptimeMillis()}")
+                    }
+                    if (result == TaskWindowSwapGuard.Result.VERIFIED) {
+                        if (vibrationEnabled) vibrateInstant(context)
+                        if (settings.toastEnabled) showToast(context, if (windowAction == ActionType.HIDE_SMALL_WINDOW_BACKGROUND) { if (chinese) "已观察到小窗不再可见" else "Observed window no longer visible" }
+                                else { if (chinese) "已观察到双任务互换" else "Observed both tasks swap" })
+                    } else showToast(context, if (windowAction == ActionType.HIDE_SMALL_WINDOW_BACKGROUND) { if (chinese) "后台收起未确认，请检查窗口状态" else "Background hide not verified; check window" }
+                        else if (windowAction == ActionType.NATIVE_MINIMIZE_SMALL_WINDOW) { if (chinese) "系统迷你收起请求未确认，请检查窗口" else "Native minimize not verified; check window" }
+                        else { if (chinese) "互换未完成，可能只改变了一个窗口，请检查" else "Swap incomplete; one window may have changed" })
+                } catch (error: Throwable) {
+                    XposedBridge.log("CustomSideButtonFunctions: task-window swap failed: ${error.javaClass.simpleName}")
+                    showToast(context, if (chinese) "互换失败，请检查窗口状态" else "Swap failed; check window state")
+                } finally { windowTaskPending.set(false) }
+            }
+        } catch (_: Throwable) { windowTaskPending.set(false); showToast(context, if (chinese) "互换不可用" else "Swap unavailable") }
+    }
+
     /** One in-flight request, off the policy thread. Acceptance is not transition verification. */
-    private fun requestCurrentTaskWindow(context: Context, settings: AppSettings, vibrationEnabled: Boolean) {
+    private fun requestCurrentTaskWindow(context: Context, settings: AppSettings, custom: CustomActionSettings, vibrationEnabled: Boolean, restoreVisibleSmall: Boolean) {
         val chinese = java.util.Locale.getDefault().language == "zh"
         if (!windowTaskPending.compareAndSet(false, true)) {
             showToast(context, if (chinese) "小窗切换请求处理中" else "Window request already pending")
@@ -196,7 +236,10 @@ internal class ActionExecutor {
         try {
             windowWorker.execute {
                 try {
-                    val result = CurrentTaskWindowAction.request(context, settings)
+                    val result = CurrentTaskWindowAction.request(context, settings, custom, restoreVisibleSmall)
+                    if (settings.diagnosticEnabled) runCatching {
+                        Log.i("KeyLabDiag", "window_result result=${result.name} uptime=${android.os.SystemClock.uptimeMillis()}")
+                    }
                     XposedBridge.log("CustomSideButtonFunctions: task-window request=$result")
                     when (result) {
                         TaskWindowGuard.Result.VERIFIED -> {

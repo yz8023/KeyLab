@@ -539,7 +539,7 @@ internal class SideKeyController {
         if (action != ActionType.NONE && com.slimenull.customsidebuttonfunctions.gesture.ScreenOffPolicy.mayExecute(
                 interactive, executor.isInteractive(), allowScreenOff
             )) {
-            executor.execute(action, custom, settings, interactive, wakeScreen, vibrationEnabled)
+            executor.execute(action, custom, settings, interactive, wakeScreen, vibrationEnabled, ActionDispatchRoute.legacy)
         }
     }
 }

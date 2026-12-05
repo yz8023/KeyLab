@@ -55,6 +55,8 @@ object SettingsStore {
     private const val KEY_DIAGNOSTIC_ENABLED = "diagnostic_enabled"
     private const val KEY_PHYSICAL_KEYS = "physical_keys"
     private const val KEY_STANDARD_VOLUME_SHORTCUTS = "standard_volume_shortcuts_enabled"
+    private const val KEY_CAMERA_SLIDE_ACTIONS = "camera_slide_actions_enabled"
+    private const val KEY_MULTI_KEY_ACTIONS = "multi_key_actions_enabled"
     private const val KEY_KEY_CODE = "key_code"
     private const val KEY_INPUT_PATH = "input_device_path"
     private const val KEY_LONG_PRESS_MS = "long_press_ms"
@@ -248,6 +250,8 @@ object SettingsStore {
             .putBoolean(KEY_ENABLED, settings.enabled)
             .putBoolean(KEY_DIAGNOSTIC_ENABLED, settings.diagnosticEnabled)
             .putBoolean(KEY_STANDARD_VOLUME_SHORTCUTS, settings.standardVolumeShortcutsEnabled)
+            .putBoolean(KEY_CAMERA_SLIDE_ACTIONS, settings.cameraSlideActionsEnabled)
+            .putBoolean(KEY_MULTI_KEY_ACTIONS, settings.multiKeyActionsEnabled)
             .putString(KEY_PHYSICAL_KEYS, physicalKeysToJson(settings.physicalKeys).toString())
             .putInt(KEY_KEY_CODE, settings.keyCode)
             .putString(KEY_INPUT_PATH, settings.inputDevicePath)
@@ -298,6 +302,8 @@ object SettingsStore {
         enabled = preferences.getBoolean(KEY_ENABLED, false),
         diagnosticEnabled = preferences.getBoolean(KEY_DIAGNOSTIC_ENABLED, false),
         standardVolumeShortcutsEnabled = preferences.getBoolean(KEY_STANDARD_VOLUME_SHORTCUTS, false),
+        cameraSlideActionsEnabled = preferences.getBoolean(KEY_CAMERA_SLIDE_ACTIONS, false),
+        multiKeyActionsEnabled = preferences.getBoolean(KEY_MULTI_KEY_ACTIONS, false),
         physicalKeys = runCatching { physicalKeysFromJson(preferences.getString(KEY_PHYSICAL_KEYS, null)?.let(::JSONObject)) }.getOrDefault(PhysicalKeyProfiles()),
         keyCode = preferences.getInt(KEY_KEY_CODE, 735),
         inputDevicePath = preferences.getString(KEY_INPUT_PATH, "/dev/input/event0") ?: "/dev/input/event0",
@@ -385,6 +391,8 @@ object SettingsStore {
         put(KEY_ENABLED, settings.enabled)
         put(KEY_DIAGNOSTIC_ENABLED, settings.diagnosticEnabled)
         put(KEY_STANDARD_VOLUME_SHORTCUTS, settings.standardVolumeShortcutsEnabled)
+        put(KEY_CAMERA_SLIDE_ACTIONS, settings.cameraSlideActionsEnabled)
+        put(KEY_MULTI_KEY_ACTIONS, settings.multiKeyActionsEnabled)
         put(KEY_PHYSICAL_KEYS, physicalKeysToJson(settings.physicalKeys))
         put(KEY_KEY_CODE, settings.keyCode)
         put(KEY_INPUT_PATH, settings.inputDevicePath)
@@ -435,6 +443,8 @@ object SettingsStore {
         enabled = json.optBoolean(KEY_ENABLED, false),
         diagnosticEnabled = json.optBoolean(KEY_DIAGNOSTIC_ENABLED, false),
         standardVolumeShortcutsEnabled = json.optBoolean(KEY_STANDARD_VOLUME_SHORTCUTS, false),
+        cameraSlideActionsEnabled = json.optBoolean(KEY_CAMERA_SLIDE_ACTIONS, false),
+        multiKeyActionsEnabled = json.optBoolean(KEY_MULTI_KEY_ACTIONS, false),
         physicalKeys = physicalKeysFromJson(json.optJSONObject(KEY_PHYSICAL_KEYS)),
         keyCode = json.optInt(KEY_KEY_CODE, 735),
         inputDevicePath = json.optString(KEY_INPUT_PATH, "/dev/input/event0"),
@@ -598,6 +608,11 @@ object SettingsStore {
         put("xiaobu_shortcut_id", custom.xiaobuShortcutId)
         put("shell_command", custom.shellCommand)
         put("shell_toast_enabled", custom.shellToastEnabled)
+        put("window_bounds_enabled", custom.windowBoundsEnabled)
+        put("window_width_percent", custom.windowWidthPercent)
+        put("window_height_percent", custom.windowHeightPercent)
+        put("window_x_percent", custom.windowXPercent)
+        put("window_y_percent", custom.windowYPercent)
     }
 
     private fun customFromJson(json: JSONObject?): CustomActionSettings {
@@ -612,7 +627,12 @@ object SettingsStore {
             urlScheme = value.optString("url_scheme", ""),
             xiaobuShortcutId = value.optString("xiaobu_shortcut_id", ""),
             shellCommand = value.optString("shell_command", ""),
-            shellToastEnabled = value.optBoolean("shell_toast_enabled", true)
+            shellToastEnabled = value.optBoolean("shell_toast_enabled", true),
+            windowBoundsEnabled = value.optBoolean("window_bounds_enabled", false),
+            windowWidthPercent = value.optInt("window_width_percent", 50).coerceIn(1, 100),
+            windowHeightPercent = value.optInt("window_height_percent", 50).coerceIn(1, 100),
+            windowXPercent = value.optInt("window_x_percent", 50).coerceIn(0, 100),
+            windowYPercent = value.optInt("window_y_percent", 50).coerceIn(0, 100)
         )
     }
 
@@ -632,6 +652,11 @@ object SettingsStore {
             .putString("${prefix}xiaobu_shortcut_id", custom.xiaobuShortcutId)
             .putString("${prefix}shell_command", custom.shellCommand)
             .putBoolean("${prefix}shell_toast_enabled", custom.shellToastEnabled)
+            .putBoolean("${prefix}window_bounds_enabled", custom.windowBoundsEnabled)
+            .putInt("${prefix}window_width_percent", custom.windowWidthPercent)
+            .putInt("${prefix}window_height_percent", custom.windowHeightPercent)
+            .putInt("${prefix}window_x_percent", custom.windowXPercent)
+            .putInt("${prefix}window_y_percent", custom.windowYPercent)
     }
 
     private fun readCustom(preferences: SharedPreferences, prefix: String): CustomActionSettings {
@@ -647,7 +672,12 @@ object SettingsStore {
             urlScheme = preferences.getString("${prefix}url_scheme", "") ?: "",
             xiaobuShortcutId = preferences.getString("${prefix}xiaobu_shortcut_id", "") ?: "",
             shellCommand = preferences.getString("${prefix}shell_command", "") ?: "",
-            shellToastEnabled = preferences.getBoolean("${prefix}shell_toast_enabled", true)
+            shellToastEnabled = preferences.getBoolean("${prefix}shell_toast_enabled", true),
+            windowBoundsEnabled = preferences.getBoolean("${prefix}window_bounds_enabled", false),
+            windowWidthPercent = preferences.getInt("${prefix}window_width_percent", 50).coerceIn(1, 100),
+            windowHeightPercent = preferences.getInt("${prefix}window_height_percent", 50).coerceIn(1, 100),
+            windowXPercent = preferences.getInt("${prefix}window_x_percent", 50).coerceIn(0, 100),
+            windowYPercent = preferences.getInt("${prefix}window_y_percent", 50).coerceIn(0, 100)
         )
     }
 
@@ -656,17 +686,7 @@ object SettingsStore {
             put(JSONObject().apply {
                 put("sequence", binding.sequence)
                 put("action", binding.action.name)
-                put("custom", JSONObject().apply {
-                    put("common_action", binding.custom.commonAction.name)
-                    put("activity_package", binding.custom.activityPackage)
-                    put("activity_class", binding.custom.activityClass)
-                    put("activity_action", binding.custom.activityAction)
-                    put("activity_small_window", binding.custom.launchInSmallWindow)
-                    put("url_scheme", binding.custom.urlScheme)
-                    put("xiaobu_shortcut_id", binding.custom.xiaobuShortcutId)
-                    put("shell_command", binding.custom.shellCommand)
-                    put("shell_toast_enabled", binding.custom.shellToastEnabled)
-                })
+                put("custom", customToJson(binding.custom))
                 put("wake_screen", binding.wakeScreen)
                 put("vibration_enabled", binding.vibrationEnabled)
             })
@@ -687,25 +707,10 @@ object SettingsStore {
                 .onXposedFailure("parse Morse action")
                 .getOrNull()
                 ?: return@mapNotNull null
-            val custom = entry.optJSONObject("custom") ?: JSONObject()
-            val common = runCatching { CommonAction.valueOf(custom.optString("common_action")) }
-                .onXposedFailure("parse Morse common action")
-                .getOrNull()
-                ?: CommonAction.WECHAT_PAY
             MorseBinding(
                 sequence = sequence,
                 action = action,
-                custom = CustomActionSettings(
-                    commonAction = common,
-                    activityPackage = custom.optString("activity_package"),
-                    activityClass = custom.optString("activity_class"),
-                    activityAction = custom.optString("activity_action"),
-                    launchInSmallWindow = custom.optBoolean("activity_small_window", false),
-                    urlScheme = custom.optString("url_scheme"),
-                    xiaobuShortcutId = custom.optString("xiaobu_shortcut_id"),
-                    shellCommand = custom.optString("shell_command"),
-                    shellToastEnabled = custom.optBoolean("shell_toast_enabled", true)
-                ),
+                custom = customFromJson(entry.optJSONObject("custom")),
                 wakeScreen = entry.optBoolean("wake_screen", action == ActionType.CYCLE_RINGER),
                 vibrationEnabled = entry.optBoolean("vibration_enabled", false)
             )

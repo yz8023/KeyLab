@@ -37,6 +37,10 @@ internal fun PhysicalKeyScreen(key: PhysicalKey, settings: AppSettings, persist:
     val margin = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
     ZeroPageFrame(title = stringResource(title), onBack = onBack) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            item { ListCard(margin) {
+                SwitchPreference(title=stringResource(R.string.multikey_enable), summary=stringResource(R.string.multikey_summary),
+                    checked=settings.multiKeyActionsEnabled, onCheckedChange={persist(settings.copy(multiKeyActionsEnabled=it))})
+            } }
             if (key == PhysicalKey.VOLUME_UP || key == PhysicalKey.VOLUME_DOWN) {
                 item { ListCard(margin) {
                     SwitchPreference(title = stringResource(R.string.volume_observer_title),
@@ -45,7 +49,7 @@ internal fun PhysicalKeyScreen(key: PhysicalKey, settings: AppSettings, persist:
                         onCheckedChange = { persist(settings.copy(standardVolumeShortcutsEnabled = it)) })
                 } }
             } else {
-                item { ListCard(margin) { ListRow(title = stringResource(R.string.physical_draft_title), summary = stringResource(R.string.physical_draft_warning)) } }
+                item { ListCard(margin) { ListRow(title = stringResource(if (key == PhysicalKey.RIGHT) R.string.physical_right_draft_title else R.string.physical_draft_title), summary = stringResource(if (key == PhysicalKey.RIGHT) R.string.physical_right_draft_warning else R.string.physical_draft_warning)) } }
             }
             item { ListCard(margin) {
                 ListRow(title = stringResource(R.string.physical_legacy_status_title),
@@ -70,6 +74,9 @@ internal fun PhysicalKeyScreen(key: PhysicalKey, settings: AppSettings, persist:
                 }
             } }
             if (key == PhysicalKey.RIGHT) {
+                item { ListCard(margin) { SwitchPreference(title = stringResource(R.string.slide_actions_enable),
+                    summary = stringResource(R.string.slide_actions_summary), checked = settings.cameraSlideActionsEnabled,
+                    onCheckedChange = { persist(settings.copy(cameraSlideActionsEnabled = it)) }) } }
                 item { SectionTitle(stringResource(R.string.physical_slide_up)) }
                 item { SlideEditor(keys.slideUp, margin) { persist(settings.copy(physicalKeys = keys.copy(slideUp = it))) } }
                 item { SectionTitle(stringResource(R.string.physical_slide_down)) }
@@ -106,6 +113,9 @@ internal fun BindingEditor(binding: KeyBinding, modifier: Modifier, onChange: (K
             DropdownPreference(title = stringResource(R.string.title_common_actions), items = commonNames,
                 selectedIndex = common.indexOf(binding.custom.commonAction).coerceAtLeast(0),
                 onSelectedIndexChange = { common.getOrNull(it)?.let { c -> onChange(binding.copy(custom = binding.custom.copy(commonAction = c))) } })
+        }
+        if (binding.action == ActionType.TOGGLE_CURRENT_TASK_WINDOW) {
+            WindowActionEditor(binding.custom) { onChange(binding.copy(custom = it)) }
         }
         SwitchPreference(title = stringResource(R.string.option_allow_screen_off), checked = binding.allowScreenOff,
             onCheckedChange = { onChange(binding.copy(allowScreenOff = it)) })

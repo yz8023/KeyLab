@@ -31,7 +31,7 @@ internal class VolumeInputRouter(
         settings()?.let { current ->
             // Do not run new volume bindings beside the old side-volume chord or
             // volume cursor ownership. Disabling is local to this router only.
-            if (!current.standardVolumeShortcutsEnabled || current.combinationEnabled ||
+            if (!current.standardVolumeShortcutsEnabled || current.multiKeyActionsEnabled || current.combinationEnabled ||
                 current.cursorControlMode != CursorControlMode.DISABLED || current.operationMode == OperationMode.MORSE ||
                 current.singleAction != ActionType.NONE || current.doubleAction != ActionType.NONE || current.longAction != ActionType.NONE)
                 current.copy(enabled = false) else current

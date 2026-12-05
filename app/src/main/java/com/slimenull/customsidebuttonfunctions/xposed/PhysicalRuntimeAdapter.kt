@@ -37,7 +37,7 @@ internal class PhysicalRuntimeAdapter(private val executor: ActionExecutor) {
         sink = { action: PhysicalChordCoordinator.Action, settings, interactive ->
             val binding = action.binding
             executor.execute(binding.action, binding.custom, settings.copy(wakeScreenWhenOff = false),
-                interactive = interactive, wakeScreen = binding.wakeScreen, vibrationEnabled = binding.vibrate)
+                interactive = interactive, wakeScreen = binding.wakeScreen, vibrationEnabled = binding.vibrate, route = ActionDispatchRoute.physical)
         },
         error = { XposedBridge.log("Physical runtime unavailable: ${it.javaClass.simpleName}") }
     )

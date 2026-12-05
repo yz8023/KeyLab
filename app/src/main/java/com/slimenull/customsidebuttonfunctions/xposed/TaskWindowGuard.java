@@ -37,6 +37,12 @@ public final class TaskWindowGuard {
             s.component != null && !s.component.isEmpty() && s.visible && s.interactive && s.unlocked && !s.protectedTarget &&
             (s.windowMode != 1 || s.supportsMultiWindow);
     }
+    /** Only one visible eligible candidate; a restricted task list may still be incomplete. */
+    public static Snapshot uniqueVisibleSmall(java.util.List<Snapshot> candidates) {
+        if(candidates==null || candidates.size()!=1)return null;
+        Snapshot s=candidates.get(0);
+        return eligible(s) && s.windowMode==100 ? s : null;
+    }
     private static boolean sameTarget(Snapshot a, Snapshot b) {
         return a.taskId == b.taskId && a.userId == b.userId && a.currentUserId == b.currentUserId &&
             a.displayId == b.displayId && a.activityType == b.activityType && a.windowMode == b.windowMode &&

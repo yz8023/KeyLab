@@ -12,6 +12,11 @@ public class TaskWindowGuardTest {
         public boolean toggle(Snapshot target, boolean enter) { calls++;task=target.taskId;entering=enter;if(throwAfter)throw new RuntimeException();return answer; } }
     static void denied(Snapshot s) { Fake f=new Fake(); check(TaskWindowGuard.request(()->s,f)==Result.UNSAFE_OR_UNSUPPORTED,"deny");check(f.calls==0,"must not invoke"); }
     public static void main(String[] args) {
+        check(TaskWindowGuard.uniqueVisibleSmall(java.util.List.of()) == null,"no small window");
+        check(TaskWindowGuard.uniqueVisibleSmall(java.util.List.of(good(1,100),good(2,100))) == null,"ambiguous small windows");
+        check(TaskWindowGuard.uniqueVisibleSmall(java.util.List.of(good(1,100))).taskId == 1,"unique small window");
+        check(TaskWindowGuard.uniqueVisibleSmall(java.util.List.of(good(1,1))) == null,"fullscreen is not a small window");
+        check(TaskWindowGuard.uniqueVisibleSmall(java.util.List.of(snap(1,0,0,0,1,100,"x",true,true,false,false,true))) == null,"locked denied");
         Fake f=new Fake(); check(TaskWindowGuard.request(()->good(42,1),f)==Result.REQUESTED,"enter"); check(f.calls==1&&f.task==42&&f.entering,"exact task enter");
         f=new Fake(); Fake g=f; check(TaskWindowGuard.request(()->good(42,100),g)==Result.REQUESTED,"exit");check(!g.entering&&g.task==42,"exact task exit");
         denied(null);denied(snap(1,0,0,0,1,1,"x",false,true,true,false,true));

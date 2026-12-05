@@ -50,7 +50,7 @@ internal class VolumePolicyBridge {
                 !stopped.get() && !powerBlocked && pending.get() == 0) {
                 val binding = action.binding
                 executor.execute(binding.action, binding.custom, settings.copy(wakeScreenWhenOff = false),
-                    interactive = interactive, wakeScreen = false, vibrationEnabled = binding.vibrate)
+                    interactive = interactive, wakeScreen = false, vibrationEnabled = binding.vibrate, route = ActionDispatchRoute.volume)
             }
         }, { disable("router_invalid") })
 

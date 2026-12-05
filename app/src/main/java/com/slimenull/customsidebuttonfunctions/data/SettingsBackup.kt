@@ -16,7 +16,7 @@ import java.nio.charset.StandardCharsets
 object SettingsBackup {
     const val MAX_BYTES = 256 * 1024
     private const val FORMAT = "com.arena.sidekeylab.settings"
-    private const val VERSION = 5
+    private const val VERSION = 7
     private val V2_SCREEN_OFF_FIELDS = listOf("single_allow_screen_off", "double_allow_screen_off", "long_allow_screen_off")
     private const val MAX_BINDINGS = 128
     private const val MAX_STRING_CHARS = 8192
@@ -59,12 +59,16 @@ object SettingsBackup {
         require(version in 1..VERSION && root.get("version").toString() == version.toString()) { "Unsupported backup version" }
         val json = root.opt("settings") as? JSONObject ?: error("Missing settings")
         val sample = SettingsStore.toJson(AppSettings(morseBindings = listOf(MorseBinding("0", ActionType.NONE))))
+        if (version < 7) sample.remove("multi_key_actions_enabled")
+        if (version < 6) { transformActionBounds(sample, false); sample.remove("camera_slide_actions_enabled") }
         if (version < 5) sample.remove("standard_volume_shortcuts_enabled")
         if (version == 1) V2_SCREEN_OFF_FIELDS.forEach(sample::remove)
         if (version < 3) sample.remove("physical_keys")
         else if (version == 3) sample.getJSONObject("physical_keys").remove("chords")
         require(validShape(json, sample)) { "Invalid setting types or fields" }
         // Preserve the old side-key settings; new multi-key profiles begin empty.
+        if (version < 7) json.put("multi_key_actions_enabled", false)
+        if (version < 6) { transformActionBounds(json, true); json.put("camera_slide_actions_enabled", false) }
         if (version < 5) json.put("standard_volume_shortcuts_enabled", false)
         if (version == 1) V2_SCREEN_OFF_FIELDS.forEach { json.put(it, true) }
         if (version < 3) json.put("physical_keys", SettingsStore.toJson(AppSettings()).getJSONObject("physical_keys"))
@@ -81,6 +85,7 @@ object SettingsBackup {
         require(value is JSONObject) { "Invalid physical key configuration" }
         val normalized = JSONObject(value.toString())
         val defaults = SettingsStore.toJson(AppSettings()).getJSONObject("physical_keys")
+        transformActionBounds(normalized, true, onlyIfAbsent = true)
         if (!normalized.has("chords")) normalized.put("chords", defaults.getJSONObject("chords"))
         require(validShape(normalized, defaults)) { "Invalid physical key configuration" }
         val parsed = SettingsStore.fromJson(JSONObject().put("physical_keys", normalized))
@@ -88,6 +93,23 @@ object SettingsBackup {
             "Invalid or unsupported physical key settings"
         }
         return normalized
+    }
+
+    private val boundsDefaults = mapOf("window_bounds_enabled" to false, "window_width_percent" to 50,
+        "window_height_percent" to 50, "window_x_percent" to 50, "window_y_percent" to 50)
+    private fun transformActionBounds(value: Any, add: Boolean, onlyIfAbsent: Boolean = false) {
+        when (value) {
+            is JSONObject -> {
+                if (value.has("common_action") && value.has("activity_package") && value.has("shell_command")) {
+                    val present = boundsDefaults.keys.count(value::has)
+                    if (!add) boundsDefaults.keys.forEach(value::remove)
+                    else if (!onlyIfAbsent || present == 0) boundsDefaults.forEach { (k,v) -> value.put(k,v) }
+                    else require(present == boundsDefaults.size) { "Incomplete window bounds" }
+                }
+                value.keys().asSequence().toList().forEach { transformActionBounds(value.get(it), add, onlyIfAbsent) }
+            }
+            is JSONArray -> for (i in 0 until value.length()) transformActionBounds(value.get(i), add, onlyIfAbsent)
+        }
     }
 
     private fun validShape(value: Any, schema: Any): Boolean = when {
