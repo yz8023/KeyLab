@@ -56,7 +56,7 @@ class AppController(
     fun setPureBlack(value: Boolean) = update { it.copy(pureBlack = value) }
     fun setReduceMotionMode(value: MotionMode) = update { it.copy(reduceMotion = value) }
     fun setExtras(value: AppearanceExtras) = update { it.copy(extras = value) }
-    fun setLanguage(value: Int) = update { it.copy(language = value) }
+    fun setLanguage(value: Int) = update { it.copy(language = value.takeIf { it in 0..2 } ?: 0) }
     fun setCrashLog(value: Boolean) = update { it.copy(crashLog = value) }
     fun setAutoCheckUpdate(value: Boolean) = update { it.copy(autoCheckUpdate = value) }
     fun setLastUpdateCheck(value: Long) = update { it.copy(lastUpdateCheck = value) }

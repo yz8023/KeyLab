@@ -101,7 +101,7 @@ private val UpdateDot: @Composable () -> Unit = { Badge() }
 private val DockedNavBottomPadding = NavigationBarDefaults.ItemHeight
 private val MaterialNavBottomPadding = 80.dp
 private val RailMinWidth = 600.dp
-private val NavGlassWidth = 200.dp
+private val NavGlassWidth = 304.dp
 private val NavGlassHeight = 56.dp
 private val LiquidNavBottomGap = 28.dp
 private const val AutoCheckIntervalMs = 6 * 60 * 60 * 1000L
@@ -147,7 +147,20 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val controller = LocalAppController.current
-    val visibleTabs = controller.observe { it.navLayout().order.filter { tab -> tab != MainTab.Components } }
+    val diagnostic = remember(context.applicationContext) {
+        com.slimenull.customsidebuttonfunctions.diagnostic.DiagnosticSessionController.get(context)
+    }
+    val diagnosticBusyMessage = androidx.compose.ui.res.stringResource(com.slimenull.customsidebuttonfunctions.R.string.session_other_busy)
+    val openKeyLabDetail: (String) -> Unit = { screen ->
+        if (screen == "OTHER" && (diagnostic.state.value.busy || diagnostic.state.value.session?.recording == true)) {
+            android.widget.Toast.makeText(context,
+                diagnosticBusyMessage,
+                android.widget.Toast.LENGTH_LONG).show()
+        } else {
+            onNavigate(AppRoute.KeyLabDetail(screen))
+        }
+    }
+    val visibleTabs = controller.observe { it.navLayout().order }
     val pagerState = rememberPagerState(
         initialPage = visibleTabs.indexOf(MainTab.Home).coerceAtLeast(0),
         pageCount = { visibleTabs.size },
@@ -208,10 +221,9 @@ fun MainScreen(
             key = { visibleTabs.getOrNull(it)?.name ?: "page-$it" },
         ) { index ->
             when (visibleTabs.getOrNull(index)) {
-                MainTab.Home -> com.slimenull.customsidebuttonfunctions.ZeroKeyHome(padding) { screen ->
-                    onNavigate(AppRoute.KeyLabDetail(screen))
-                }
-                MainTab.Components -> Unit
+                MainTab.Home -> com.slimenull.customsidebuttonfunctions.ZeroKeyHome(padding, openKeyLabDetail)
+                MainTab.Keys -> KeyLabKeysScreen(padding, openKeyLabDetail)
+                MainTab.Components -> com.slimenull.customsidebuttonfunctions.ZeroKeyTools(padding, openKeyLabDetail)
                 MainTab.Settings -> com.zeroui.kit.components.ZeroPageFrame(
                     title = stringResource(R.string.zero_tab_settings), bottomInset = padding
                 ) { pagePadding ->

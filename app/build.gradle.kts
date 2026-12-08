@@ -19,8 +19,10 @@ android {
         applicationId = "com.arena.sidekeylab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.7.1-integration"
+        versionCode = 20
+        versionName = "0.7.4"
+        // Lint's translation model still reads this list rather than localeFilters.
+        resourceConfigurations += listOf("en", "zh")
     }
 
     signingConfigs {

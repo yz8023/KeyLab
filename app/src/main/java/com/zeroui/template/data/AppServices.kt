@@ -12,12 +12,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Applies the language setting: 0 system, 1 Simplified Chinese, 2 English, 3 Russian. */
+/** Applies the language setting: 0 system, 1 Simplified Chinese, 2 English. */
 object LocaleHelper {
     private fun localeFor(language: Int): Locale? = when (language) {
         1 -> Locale.SIMPLIFIED_CHINESE
         2 -> Locale.ENGLISH
-        3 -> Locale.forLanguageTag("ru")
         else -> null
     }
 

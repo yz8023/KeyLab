@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
+    <string name="keylab_tab_keys">四键</string>
+    <string name="keylab_tab_tools">工具</string>
+    <string name="keylab_home_intro">让每一次按键，都有自己的用法。</string>
+    <string name="keylab_keys_intro">独立配置四颗实体键的单击、双击和长按，组合与滑动单独管理。</string>
+    <string name="keylab_tools_intro">管理动作反馈、诊断与备份。按键绑定与方案切换集中在四键页。</string>
+    <string name="keylab_saved_overview">已保存的配置</string>
+    <string name="keylab_binding_count">%1$d / 12 个按压动作已配置</string>
+    <string name="keylab_saved_hint">此处展示本地绑定；系统侧版本与同步结果请查看下方状态。</string>
+    <string name="keylab_quick_access">快速配置</string>
+    <string name="keylab_runtime_section">运行与同步</string>
+    <string name="keylab_tools_actions">反馈与执行</string>
+    <string name="keylab_tools_maintenance">诊断与维护</string>
+    <string name="keylab_gesture_editor">按压动作</string>
+    <string name="keylab_input_settings">输入来源与能力</string>
+    <string name="keylab_physical_capability_title">亮屏解锁时执行</string>
+    <string name="keylab_physical_capability_summary">实体键、组合与滑动动作要求屏幕点亮且设备已解锁。息屏和唤醒字段继续保留在历史配置中。</string>
+    <string name="keylab_key_hint">查看三种手势与独立触发时间</string>
+    <string name="keylab_edit_key">配置按键</string>
+    <string name="keylab_single_short">单击</string>
+    <string name="keylab_double_short">双击</string>
+    <string name="keylab_long_short">长按</string>
+    <string name="keylab_key_mode_title">按键方案</string>
+    <string name="keylab_key_mode_summary">统一选择四键或旧侧键方案，同一时间使用一套按压与组合配置。</string>
+    <string name="keylab_legacy_mode_title">左侧快捷键配置</string>
+    <string name="keylab_legacy_mode_summary">管理旧方案的简单手势、摩斯与触发时间。</string>
+    <string name="keylab_legacy_input_title">音量与光标设置</string>
+    <string name="keylab_legacy_active_hint">点击对应按键即可配置动作；组合键单独配置。</string>
+    <string name="keylab_key_binding_inactive">当前方案未启用此按键，配置将保留。可在配置页切换按键方案。</string>
+    <string name="keylab_custom_code_retained">已保留自定义旧键码及绑定。请先备份，并在下方输入设置确认左键码为 735 后切换。</string>
+    <string name="keylab_volume_conflict_hint">旧音量快捷要求旧侧键动作均为空、摩斯和旧组合关闭、光标模式禁用。关闭这些功能后可启用，音量动作继续在对应音量键页编辑。</string>
+    <string name="keylab_mode_migration_title">切换与迁移</string>
+    <string name="keylab_import_normalized">此备份包含互斥输入方案。应用时将按所选方案迁移并停用冲突配置；自定义旧键码的绑定会保留在旧方案。请先导出现有配置。</string>
+    <string name="keylab_mode_migration_summary">开启四键后，旧左键动作及媒体组合迁入四键的空槽位，已有四键绑定优先。旧动作、摩斯、旧组合、光标与旧音量快捷同时停用。关闭四键后，四键绑定继续保存，旧方案可重新配置；摩斯绑定继续保留。建议切换前导出备份。</string>
+</resources>

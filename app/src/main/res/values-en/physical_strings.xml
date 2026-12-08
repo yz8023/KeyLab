@@ -16,9 +16,11 @@
     <string name="physical_slide_action">Execute action</string>
     <string name="physical_zoom_in">Zoom camera in</string>
     <string name="physical_zoom_out">Zoom camera out</string>
+    <string name="physical_zoom_in_unavailable">Zoom camera in (saved, unsupported)</string>
+    <string name="physical_zoom_out_unavailable">Zoom camera out (saved, unsupported)</string>
     <string name="physical_slide_mode">Slide behavior</string>
     <string name="physical_camera_warning">Slide source and direction remain unverified; custom zoom is not wired. Known camera candidate keys on the target are passed to the stock system instead of legacy bindings, but stock zoom is not guaranteed.</string>
-    <string name="physical_chords_title">Two-key chords</string>
+    <string name="physical_chords_title">Key Combinations</string>
     <string name="physical_chord_info">The four-key switch enables an experimental attempt for these chords. Volume and stock keys are not consumed; power is never assignable. Emergency-chord behavior is not device-verified.</string>
     <string name="physical_chord_left_right">Left shortcut + camera key</string>
     <string name="physical_chord_left_up">Left shortcut + volume up</string>
@@ -84,4 +86,14 @@
     <string name="action_native_minimize_desc">Sends the vendor mini-window event. Whether it stashes at the edge is unverified; it is not free resizing.</string>
     <string name="multikey_enable">Enable four-key actions and chords (experimental)</string>
     <string name="multikey_summary">Off by default and does not consume stock input. Side keys use device-specific candidate events and may also trigger stock functions. Power is reserved. Legacy side actions must be disabled to avoid conflicts.</string>
+    <string name="multikey_configuration_title">Four-key configuration check</string>
+    <string name="multikey_master_disabled">The home master switch is off. Four-key actions are paused.</string>
+    <string name="multikey_configuration_conflict">Four-key actions are blocked by these legacy settings. Clear or disable them first:\n%1$s</string>
+    <string name="multikey_configuration_ready">Configuration check passed. Operation still depends on the device, permissions and system input state. Restart the system after an observer failure. Four-key actions require an unlocked, interactive screen.</string>
+    <string name="multikey_conflict_legacy">Legacy side-key single, double or long-press bindings</string>
+    <string name="multikey_conflict_morse">Morse mode</string>
+    <string name="multikey_conflict_combination">Legacy side-key combination switch</string>
+    <string name="multikey_conflict_cursor">Cursor control mode</string>
+    <string name="physical_zoom_unavailable_title">Custom zoom awaits device integration</string>
+    <string name="physical_zoom_unavailable_summary">The saved zoom setting is retained pending preview, touch-state and target-app integration. You can switch to an action. Stock input continues to reach the system; stock zoom behavior requires device verification.</string>
 </resources>

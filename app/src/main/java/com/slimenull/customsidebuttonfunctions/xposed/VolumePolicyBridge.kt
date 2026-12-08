@@ -32,6 +32,7 @@ internal class VolumePolicyBridge {
     private val executor = ActionExecutor()
     private val powerFence = PowerSafetyFence()
     @Volatile private var powerBlocked = false
+    private val cancellingActions = AtomicInteger(0)
     private val scheduler = object : PhysicalInputRuntime.Scheduler {
         override fun postAt(uptime: Long, callback: () -> Unit): Any {
             val r = Runnable {
@@ -46,8 +47,8 @@ internal class VolumePolicyBridge {
         SettingsReader::loadFreshOrNull, scheduler, { action, settings, interactive ->
             // Any queued input or simultaneous power down is reason to drop, not
             // retry, an action. This narrows but cannot eliminate a policy race.
-            if (!stopped.get() && !powerBlocked && pending.get() == 0 && unlocked() &&
-                !stopped.get() && !powerBlocked && pending.get() == 0) {
+            if (!stopped.get() && cancellingActions.get() == 0 && !powerBlocked && pending.get() == 0 && unlocked() &&
+                !stopped.get() && cancellingActions.get() == 0 && !powerBlocked && pending.get() == 0) {
                 val binding = action.binding
                 executor.execute(binding.action, binding.custom, settings.copy(wakeScreenWhenOff = false),
                     interactive = interactive, wakeScreen = false, vibrationEnabled = binding.vibrate, route = ActionDispatchRoute.volume)
@@ -81,6 +82,17 @@ internal class VolumePolicyBridge {
         } catch (_: Throwable) { false }
         if (!posted) { pending.decrementAndGet(); disable("queue_rejected") }
     }
+    fun cancelActions() {
+        cancellingActions.incrementAndGet()
+        if (!worker.post {
+            try { router.cancelActions() }
+            catch (_: Throwable) { disable("timer_or_worker_failure") }
+            finally { cancellingActions.decrementAndGet() }
+        }) { cancellingActions.decrementAndGet(); disable("queue_rejected") }
+    }
+
+    fun invalidRoute() { disable("router_invalid") }
+
     @Synchronized
     private fun updatePowerFence(e: VolumeInputRouter.Edge) {
         if (!powerFence.observe(e.action, e.repeat, e.eventFlags, e.device, e.eventTime, e.downTime)) {

@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
     <string name="backup_title">配置备份</string>
     <string name="backup_summary">导出或导入按键配置</string>
     <string name="backup_section">配置文件</string>

@@ -1,5 +1,5 @@
 <resources>
-    <string-array name="xposed_scope">
+    <string-array name="xposed_scope" translatable="false">
         <item>android</item>
         <item>com.coloros.shortcuts</item>
     </string-array>

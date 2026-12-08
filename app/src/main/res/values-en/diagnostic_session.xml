@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_title">Key test bench</string>
+    <string name="session_other_busy">Finish the Home test session before opening standalone diagnostic tools.</string>
+    <string name="session_home_intro">Check runtime status and record each test. Configure keys on the second tab.</string>
+    <string name="session_scope">One continuous capture across tabs. Checkpoints are saved every second; process loss preserves saved records as interrupted. Keep the app running; background freezing may cause gaps. Limits: about 2 MiB / 100 attempts per session, 16 MiB archive.</string>
+    <string name="session_mode">Test mode</string>
+    <string name="session_input">Input detection</string>
+    <string name="session_action">Validate configured action</string>
+    <string name="session_target">Key or chord</string>
+    <string name="session_gesture">Gesture</string>
+    <string name="session_expected_action">Expected ActionType</string>
+    <string name="session_input_hint">Observe input candidates. The expected action is a label; completion confirms your operation.</string>
+    <string name="session_action_hint">Operate the physical keys and verify the effect yourself. Action selection labels the expectation and keeps bindings intact. Review lock, shell and recording bindings on the configuration tab first.</string>
+    <string name="session_saved_action">Saved binding: %1$s</string>
+    <string name="session_input_gate">Turn off the master switch on the configuration tab for input detection.</string>
+    <string name="session_action_gate">Enable the master switch for action validation. Power supports input detection only.</string>
+    <string name="session_start">Start new session</string>
+    <string name="session_resume">Continue retained session (new attempt with capture gap)</string>
+    <string name="session_select">Record selected item</string>
+    <string name="session_current">Recording: %1$s</string>
+    <string name="session_note">Notes / failure reason (2000 characters)</string>
+    <string name="session_complete">Mark completed (user confirmed)</string>
+    <string name="session_fail">Mark failed</string>
+    <string name="session_retry">Retry previous item</string>
+    <string name="session_next">Next item</string>
+    <string name="session_finish">Finish and prepare export</string>
+    <string name="session_restore">Retry temporary diagnostic restoration</string>
+    <string name="session_export">Export all retained sessions via SAF</string>
+    <string name="session_exported">All retained sessions exported.</string>
+    <string name="session_clear_exported">Clear exported archives</string>
+    <string name="session_clear_exported_hint">After a successful export, manually clear local archives to free test space. Only ended sessions exported during this app run with unchanged contents qualify. Export again after restarting the app.</string>
+    <string name="session_clear_exported_confirm">Permanently clear up to %1$d exported local archives? First verify that your export file is safely saved. Unexported, modified and diagnostic-restoration-pending records are retained. The export file is preserved.</string>
+    <string name="session_archives_cleared">Cleared %1$d exported archives. The freed space is available for new tests.</string>
+    <string name="session_export_privacy">Reports include configuration, commands, URLs and input evidence. Review before sharing. Evidence is attributed by receipt boundaries and may include historical or delayed output; candidates and dispatch messages are evidence only.</string>
+    <string name="session_progress">Completed %1$d · Failed %2$d · About %3$d KiB retained</string>
+    <string name="session_more">The latest 12 attempts are shown; exports include all records.</string>
+    <string name="session_do_single">Press the selected key once and release, observe the effect and return.</string>
+    <string name="session_do_power">Briefly press power once; wake the screen and return. Keep the press short.</string>
+    <string name="session_do_double">Press and release twice within the configured double-click window.</string>
+    <string name="session_do_long">Hold for the configured duration, release and observe the effect.</string>
+    <string name="session_do_up">Hold the phone upright and slide up once on the right camera key.</string>
+    <string name="session_do_down">Hold the phone upright and slide down once on the right camera key.</string>
+    <string name="session_do_chord">Press the selected pair together, release both and observe the effect.</string>
+    <string name="session_restart_notice">Fully reboot the device after module code updates, then check the loaded version. Configuration saves immediately attempt synchronization; synchronization and runtime application are reported separately. This app has no hot-reboot execution entry.</string>
+    <string name="session_sync_unknown">Saves immediately attempt synchronization. This page has no save result yet; check runtime status on Home.</string>
+    <string name="session_sync_ok">Saved locally and remote snapshot confirmed; verify runtime application on Home.</string>
+    <string name="session_config_overview">Configuration workspace</string>
+    <string name="session_config_count">%1$d key gesture bindings · %2$d chord bindings · %3$d slide bindings</string>
+    <string-array name="session_targets">
+        <item>Left shortcut key</item><item>Right camera key</item><item>Volume up</item><item>Volume down</item><item>Power (input only)</item>
+        <item>Left + Right</item><item>Left + Volume up</item><item>Left + Volume down</item><item>Right + Volume up</item><item>Right + Volume down</item><item>Volume up + Volume down</item>
+    </string-array>
+    <string-array name="session_gestures"><item>Single press</item><item>Double press</item><item>Long press</item><item>Slide up</item><item>Slide down</item><item>Chord</item></string-array>
+</resources>

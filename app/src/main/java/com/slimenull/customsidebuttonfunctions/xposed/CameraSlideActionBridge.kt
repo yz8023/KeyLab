@@ -51,7 +51,14 @@ internal class CameraSlideActionBridge(private val side: SideKeyController) {
             CameraSlideActionGate.Decision.DOWN -> RightSlidePlanner.Direction.DOWN
             else -> return
         }
-        val planned = RightSlidePlanner.plan(settings, mapped, true, true) as? RightSlidePlanner.Intent.Action ?: return
+        val planned = when (val intent = RightSlidePlanner.plan(settings, mapped, true, true)) {
+            is RightSlidePlanner.Intent.Action -> intent
+            is RightSlidePlanner.Intent.Zoom -> {
+                XposedBridge.log("KeyLab camera zoom blocked: verified preview and touch monitor unavailable")
+                return
+            }
+            null -> return
+        }
         val token = generation
         val enqueuedAt = SystemClock.uptimeMillis()
         if (!handler.postDelayed({

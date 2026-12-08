@@ -1,19 +1,30 @@
 package com.slimenull.customsidebuttonfunctions
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.zeroui.kit.components.Card
+import com.zeroui.kit.components.Slider
+import com.zeroui.kit.components.Text
+import com.zeroui.kit.components.TextField
+import com.zeroui.kit.theme.ZeroTheme
 import com.slimenull.customsidebuttonfunctions.model.*
 import com.zeroui.kit.components.DropdownPreference
 import com.zeroui.kit.components.ListCard
@@ -22,11 +33,14 @@ import com.zeroui.kit.components.SectionTitle
 import com.zeroui.kit.components.SwitchPreference
 import com.zeroui.kit.components.ZeroPageFrame
 
-/** Explicitly a configuration draft; never claims that a device event source is wired. */
+/** Edits saved bindings while keeping input-source and runtime limitations visible. */
 @Composable
 internal fun PhysicalKeyScreen(key: PhysicalKey, settings: AppSettings, persist: (AppSettings) -> Unit, onBack: () -> Unit) {
     val keys = settings.physicalKeys
     val profile = keys.profile(key)
+    val editsBindings = settings.multiKeyActionsEnabled || (settings.standardVolumeShortcutsEnabled &&
+        key in listOf(PhysicalKey.VOLUME_UP, PhysicalKey.VOLUME_DOWN))
+    var selectedGesture by rememberSaveable(key.name) { mutableIntStateOf(0) }
     val title = when (key) {
         PhysicalKey.LEFT -> R.string.physical_left
         PhysicalKey.RIGHT -> R.string.physical_right
@@ -37,33 +51,36 @@ internal fun PhysicalKeyScreen(key: PhysicalKey, settings: AppSettings, persist:
     val margin = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
     ZeroPageFrame(title = stringResource(title), onBack = onBack) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            item { ListCard(margin) {
-                SwitchPreference(title=stringResource(R.string.multikey_enable), summary=stringResource(R.string.multikey_summary),
-                    checked=settings.multiKeyActionsEnabled, onCheckedChange={persist(settings.copy(multiKeyActionsEnabled=it))})
-            } }
-            if (key == PhysicalKey.VOLUME_UP || key == PhysicalKey.VOLUME_DOWN) {
-                item { ListCard(margin) {
-                    SwitchPreference(title = stringResource(R.string.volume_observer_title),
-                        summary = stringResource(R.string.volume_observer_summary),
-                        checked = settings.standardVolumeShortcutsEnabled,
-                        onCheckedChange = { persist(settings.copy(standardVolumeShortcutsEnabled = it)) })
-                } }
-            } else {
-                item { ListCard(margin) { ListRow(title = stringResource(if (key == PhysicalKey.RIGHT) R.string.physical_right_draft_title else R.string.physical_draft_title), summary = stringResource(if (key == PhysicalKey.RIGHT) R.string.physical_right_draft_warning else R.string.physical_draft_warning)) } }
+            ZeroKeySettings.syncWarning?.let { warning ->
+                item { ListCard(margin) { ListRow(title = stringResource(warning)) } }
             }
-            item { ListCard(margin) {
-                ListRow(title = stringResource(R.string.physical_legacy_status_title),
-                    summary = stringResource(R.string.physical_legacy_status_details,
-                        stringResource(if (settings.enabled) R.string.physical_legacy_on else R.string.physical_legacy_off),
-                        stringResource(settings.singleAction.titleRes), stringResource(settings.doubleAction.titleRes),
-                        stringResource(settings.longAction.titleRes)))
-            } }
-            item { SectionTitle(stringResource(R.string.gesture_single_title)) }
-            item { BindingEditor(profile.single, margin) { saveProfile(profile.copy(single = it)) } }
-            item { SectionTitle(stringResource(R.string.gesture_double_title)) }
-            item { BindingEditor(profile.double, margin) { saveProfile(profile.copy(double = it)) } }
-            item { SectionTitle(stringResource(R.string.gesture_long_title)) }
-            item { BindingEditor(profile.long, margin) { saveProfile(profile.copy(long = it)) } }
+            if (!editsBindings) {
+                item { ListCard(margin) { ListRow(title = stringResource(R.string.keylab_key_binding_inactive)) } }
+            }
+            item { SectionTitle(stringResource(R.string.keylab_gesture_editor)) }
+            item {
+                val gestures = listOf(R.string.keylab_single_short, R.string.keylab_double_short, R.string.keylab_long_short)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    gestures.forEachIndexed { index, label ->
+                        Card(Modifier.weight(1f).semantics {
+                            selected = selectedGesture == index
+                            role = Role.Tab
+                        }, onClick = { selectedGesture = index }) {
+                            com.zeroui.kit.components.Text(stringResource(label),
+                                fontWeight = if (selectedGesture == index) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selectedGesture == index) ZeroTheme.colors.accent else ZeroTheme.colors.contentMuted)
+                        }
+                    }
+                }
+            }
+            item(key = "binding-$selectedGesture") {
+                when (selectedGesture) {
+                    0 -> BindingEditor(profile.single, margin) { saveProfile(profile.copy(single = it)) }
+                    1 -> BindingEditor(profile.double, margin) { saveProfile(profile.copy(double = it)) }
+                    else -> BindingEditor(profile.long, margin) { saveProfile(profile.copy(long = it)) }
+                }
+            }
             item { SectionTitle(stringResource(R.string.section_timing)) }
             item { ListCard(margin) {
                 Column(Modifier.padding(16.dp)) {
@@ -89,14 +106,23 @@ internal fun PhysicalKeyScreen(key: PhysicalKey, settings: AppSettings, persist:
 
 @Composable
 private fun SlideEditor(slide: SlideBinding, modifier: Modifier, onChange: (SlideBinding) -> Unit) {
-    val modes = SlideMode.entries
-    val names = listOf(stringResource(R.string.physical_slide_action), stringResource(R.string.physical_zoom_in), stringResource(R.string.physical_zoom_out))
+    // Keep an existing zoom draft visible while offering only the wired action backend.
+    val modes = listOf(SlideMode.ACTION) + listOfNotNull(slide.mode.takeIf { it != SlideMode.ACTION })
+    val names = modes.map { mode -> stringResource(when (mode) {
+        SlideMode.ACTION -> R.string.physical_slide_action
+        SlideMode.CAMERA_ZOOM_IN -> R.string.physical_zoom_in_unavailable
+        SlideMode.CAMERA_ZOOM_OUT -> R.string.physical_zoom_out_unavailable
+    }) }
     ListCard(modifier) {
         DropdownPreference(title = stringResource(R.string.physical_slide_mode), items = names,
             selectedIndex = modes.indexOf(slide.mode).coerceAtLeast(0),
             onSelectedIndexChange = { modes.getOrNull(it)?.let { mode -> onChange(slide.copy(mode = mode)) } })
     }
     if (slide.mode == SlideMode.ACTION) BindingEditor(slide.binding, modifier) { onChange(slide.copy(binding = it)) }
+    else ListCard(modifier) {
+        ListRow(title = stringResource(R.string.physical_zoom_unavailable_title),
+            summary = stringResource(R.string.physical_zoom_unavailable_summary))
+    }
 }
 
 @Composable
@@ -117,10 +143,6 @@ internal fun BindingEditor(binding: KeyBinding, modifier: Modifier, onChange: (K
         if (binding.action == ActionType.TOGGLE_CURRENT_TASK_WINDOW) {
             WindowActionEditor(binding.custom) { onChange(binding.copy(custom = it)) }
         }
-        SwitchPreference(title = stringResource(R.string.option_allow_screen_off), checked = binding.allowScreenOff,
-            onCheckedChange = { onChange(binding.copy(allowScreenOff = it)) })
-        SwitchPreference(title = stringResource(R.string.option_wake_screen), checked = binding.wakeScreen,
-            onCheckedChange = { onChange(binding.copy(wakeScreen = it)) })
         SwitchPreference(title = stringResource(R.string.option_vibrate_on_trigger), checked = binding.vibrate,
             onCheckedChange = { onChange(binding.copy(vibrate = it)) })
         if (binding.action in listOf(ActionType.CUSTOM_ACTIVITY, ActionType.CUSTOM_URL, ActionType.XIAOBU_SHORTCUT, ActionType.SHELL_COMMAND)) {
@@ -132,14 +154,14 @@ internal fun BindingEditor(binding: KeyBinding, modifier: Modifier, onChange: (K
                         ActivityPackagePicker(custom.activityPackage,
                             onPicked = { save(custom.copy(activityPackage = it, activityClass = "", activityAction = "")) },
                             onSelect = { save(custom.copy(activityPackage = it)) })
-                        OutlinedTextField(custom.activityClass, { save(custom.copy(activityClass = it)) }, label = { Text(stringResource(R.string.field_activity_class)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(custom.activityAction, { save(custom.copy(activityAction = it)) }, label = { Text(stringResource(R.string.field_intent_action)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        TextField(custom.activityClass, { save(custom.copy(activityClass = it)) }, label = stringResource(R.string.field_activity_class), singleLine = true, modifier = Modifier.fillMaxWidth())
+                        TextField(custom.activityAction, { save(custom.copy(activityAction = it)) }, label = stringResource(R.string.field_intent_action), singleLine = true, modifier = Modifier.fillMaxWidth())
                         SwitchPreference(title = stringResource(R.string.launch_in_small_window), checked = custom.launchInSmallWindow, onCheckedChange = { save(custom.copy(launchInSmallWindow = it)) })
                     }
-                    ActionType.CUSTOM_URL -> OutlinedTextField(custom.urlScheme, { save(custom.copy(urlScheme = it)) }, label = { Text(stringResource(R.string.field_url_scheme)) }, modifier = Modifier.fillMaxWidth())
-                    ActionType.XIAOBU_SHORTCUT -> OutlinedTextField(custom.xiaobuShortcutId, { save(custom.copy(xiaobuShortcutId = it)) }, label = { Text(stringResource(R.string.field_shortcut_id)) }, modifier = Modifier.fillMaxWidth())
+                    ActionType.CUSTOM_URL -> TextField(custom.urlScheme, { save(custom.copy(urlScheme = it)) }, label = stringResource(R.string.field_url_scheme), modifier = Modifier.fillMaxWidth())
+                    ActionType.XIAOBU_SHORTCUT -> TextField(custom.xiaobuShortcutId, { save(custom.copy(xiaobuShortcutId = it)) }, label = stringResource(R.string.field_shortcut_id), modifier = Modifier.fillMaxWidth())
                     ActionType.SHELL_COMMAND -> {
-                        OutlinedTextField(custom.shellCommand, { save(custom.copy(shellCommand = it)) }, label = { Text(stringResource(R.string.field_shell_command)) }, modifier = Modifier.fillMaxWidth())
+                        TextField(custom.shellCommand, { save(custom.copy(shellCommand = it)) }, label = stringResource(R.string.field_shell_command), modifier = Modifier.fillMaxWidth())
                         ShellTestPanel(custom.shellCommand)
                     }
                     else -> Unit

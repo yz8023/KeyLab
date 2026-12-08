@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
     <string name="physical_section">四键配置（开发中）</string>
     <string name="physical_legacy_section">现有侧键功能（与四键草稿独立）</string>
     <string name="physical_left">左侧快捷键</string>
@@ -16,9 +16,11 @@
     <string name="physical_slide_action">执行动作</string>
     <string name="physical_zoom_in">相机画面放大</string>
     <string name="physical_zoom_out">相机画面缩小</string>
+    <string name="physical_zoom_in_unavailable">相机画面放大（已保存，能力未适配）</string>
+    <string name="physical_zoom_out_unavailable">相机画面缩小（已保存，能力未适配）</string>
     <string name="physical_slide_mode">滑动方式</string>
     <string name="physical_camera_warning">上下滑输入来源及方向尚未确认；自定义相机变焦尚未接入。目标机对已知相机候选键优先保留原厂处理，但不保证原厂变焦可用；旧侧键设置不会接管这些候选键。</string>
-    <string name="physical_chords_title">双键组合</string>
+    <string name="physical_chords_title">组合键配置</string>
     <string name="physical_chord_info">四键开关打开后尝试识别这些组合；音量和原厂按键事件不被屏蔽，电源不作为自定义组合。系统紧急组合保护尚未实机验证。</string>
     <string name="physical_chord_left_right">左侧快捷键 + 拍照键</string>
     <string name="physical_chord_left_up">左侧快捷键 + 音量加</string>
@@ -84,4 +86,14 @@
     <string name="action_native_minimize_desc">发送厂商迷你窗口事件；目标设备是否表现为边缘收起尚未确认，不等同于自由缩小窗口。</string>
     <string name="multikey_enable">启用四键及组合（实验）</string>
     <string name="multikey_summary">默认关闭，不屏蔽系统原有按键；左侧和拍照键基于目标设备候选输入，可能同时触发原厂功能。电源永不作为自定义组合；若旧侧键动作仍启用，为避免冲突此功能不执行。</string>
+    <string name="multikey_configuration_title">四键配置检查</string>
+    <string name="multikey_master_disabled">首页总开关已关闭，四键动作暂停。</string>
+    <string name="multikey_configuration_conflict">四键动作已被以下旧配置阻止，请先关闭或清空：\n%1$s</string>
+    <string name="multikey_configuration_ready">配置检查通过。实际运行仍取决于设备、权限和系统侧输入状态；观察异常停用后需要重启系统。四键动作要求亮屏且解锁。</string>
+    <string name="multikey_conflict_legacy">旧侧键的单击、双击或长按绑定</string>
+    <string name="multikey_conflict_morse">摩斯模式</string>
+    <string name="multikey_conflict_combination">旧侧键组合开关</string>
+    <string name="multikey_conflict_cursor">光标控制模式</string>
+    <string name="physical_zoom_unavailable_title">自定义变焦等待设备接入</string>
+    <string name="physical_zoom_unavailable_summary">已保存的变焦配置继续保留，等待预览区域、触摸状态及目标应用适配后启用。当前可切换为执行动作。原厂事件继续交给系统处理，原厂变焦效果以设备实际表现为准。</string>
 </resources>

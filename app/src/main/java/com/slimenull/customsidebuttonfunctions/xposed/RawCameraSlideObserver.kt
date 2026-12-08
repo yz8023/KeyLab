@@ -27,18 +27,28 @@ internal object RawCameraSlideObserver {
     fun start(side: SideKeyController) {
         if (Build.MODEL != "PLG110" || Build.VERSION.SDK_INT != 36 || Process.myUid() != Process.SYSTEM_UID || !started.compareAndSet(false,true)) return
         Thread({
+            var lastDiscoveryLog = -1L
             while (true) {
                 try {
                     val settings = SettingsReader.loadFreshOrNull()
                     if (settings == null || !settings.enabled || !settings.cameraSlideActionsEnabled) { Thread.sleep(1500); continue }
-                    val entries = File("/sys/class/input").listFiles()?.filter { it.name.matches(Regex("event[0-9]+")) &&
-                        runCatching { File(it,"device/name").readText().trim() == "cs_press" }.getOrDefault(false) } ?: emptyList()
-                    if (entries.size != 1) { Thread.sleep(5000); continue }
-                    val input = File("/dev/input", entries.single().name)
+                    val discovery = RawInputDiscovery.resolve("cs_press")
+                    val event = discovery.event
+                    if (event == null) {
+                        val now = SystemClock.uptimeMillis()
+                        if (lastDiscoveryLog < 0 || now - lastDiscoveryLog >= 60_000) {
+                            lastDiscoveryLog = now
+                            XposedBridge.log("KeyLab camera input discovery: ${discovery.detail}")
+                        }
+                        Thread.sleep(5000)
+                        continue
+                    }
+                    val input = File("/dev/input", event)
                     FileInputStream(input).use { stream ->
                         val bytes = ByteArray(if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) 24 else 16)
                         gate.reset(); generation.incrementAndGet()
                         var contactSettings: AppSettings? = null
+                        var lastTime = -1L
                         while (true) {
                             var offset=0
                             while (offset<bytes.size) { val n=stream.read(bytes,offset,bytes.size-offset); if(n<=0) throw java.io.EOFException(); offset+=n }
@@ -48,10 +58,12 @@ internal object RawCameraSlideObserver {
                             val type=buffer.short.toInt() and 0xffff
                             val code=buffer.short.toInt() and 0xffff
                             val value=buffer.int
-                            if(seconds<0 || seconds>Long.MAX_VALUE/1000 || micros !in 0..999999) { gate.reset(); generation.incrementAndGet(); continue }
-                            val time=seconds*1000+micros/1000
-                            val age=SystemClock.uptimeMillis()-time
-                            if(age !in 0..500L) { gate.reset(); generation.incrementAndGet(); continue }
+                            val converted=InputEventTime.toUptimeMillis(seconds,micros,SystemClock.uptimeMillis(),System.currentTimeMillis())
+                            val time=InputEventTime.acceptOrderedMillis(converted,lastTime)
+                            if(time==InputEventTime.INVALID) {
+                                gate.reset(); contactSettings=null; generation.incrementAndGet(); continue
+                            }
+                            lastTime=time
                             if(type==1 && value==1 && code in listOf(720,722,724,727)) generation.incrementAndGet()
                             if (type==1 && code==727 && value==1) {
                                 contactSettings=SettingsReader.loadFreshOrNull()
@@ -89,7 +101,14 @@ internal object RawCameraSlideObserver {
             if(keyguard.isKeyguardLocked) return
             val executor=ActionExecutor().also { it.updateContext(context) }
             if(!executor.isInteractive()) return
-            val plan=RightSlidePlanner.plan(settings,direction,true,true) as? RightSlidePlanner.Intent.Action ?: return
+            val plan = when (val intent = RightSlidePlanner.plan(settings,direction,true,true)) {
+                is RightSlidePlanner.Intent.Action -> intent
+                is RightSlidePlanner.Intent.Zoom -> {
+                    XposedBridge.log("KeyLab camera zoom blocked: verified preview and touch monitor unavailable")
+                    return
+                }
+                null -> return
+            }
             if(captured!=generation.get() || side.isPowerHeld() || !CameraSlideOnce.acquire()) return
             executor.execute(plan.binding.action,plan.binding.custom,settings.copy(wakeScreenWhenOff=false),
                 interactive=true,wakeScreen=false,vibrationEnabled=plan.binding.vibrate,route=ActionDispatchRoute.camera)

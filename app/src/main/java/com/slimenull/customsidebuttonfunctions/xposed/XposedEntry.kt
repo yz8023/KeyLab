@@ -6,6 +6,8 @@ import android.os.Handler
 import com.slimenull.customsidebuttonfunctions.model.AppSettings
 import com.slimenull.customsidebuttonfunctions.gesture.LegacySideEventGate
 import com.slimenull.customsidebuttonfunctions.gesture.LegacySideCapturePolicy
+import com.slimenull.customsidebuttonfunctions.gesture.VolumeBridgeRoutePolicy
+import com.slimenull.customsidebuttonfunctions.gesture.VolumeInputRouter
 import com.slimenull.customsidebuttonfunctions.model.CursorControlMode
 import com.slimenull.customsidebuttonfunctions.model.CursorLongPressAction
 import com.slimenull.customsidebuttonfunctions.model.OperationMode
@@ -14,6 +16,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
+import com.slimenull.customsidebuttonfunctions.status.BridgeRuntimeProtocol as RuntimeStatus
 
 /** Xposed entry point for the framework key hook and shortcut editor. */
 class XposedEntry : XposedModule() {
@@ -220,6 +223,7 @@ internal object SideKeyModule {
         // Oplus routes its hardware shortcut through this vendor strategy before AOSP policy.
         val cameraSlideBridge = lazy { CameraSlideActionBridge(controller) }
         val multiKeyBridge = MultiKeyPolicyBridge(controller)
+        BridgeRuntimeStatus.update(RuntimeStatus.State.STARTING)
         val oplusHookInstalled = installOplusStrategyHook(lpparam, controller, actionExecutor, sideGate, cameraSlideBridge)
         val phoneHookInstalled = installPhoneWindowHook(
             lpparam,
@@ -231,7 +235,22 @@ internal object SideKeyModule {
             multiKeyBridge = multiKeyBridge,
             handleSideKey = !oplusHookInstalled
         )
-        if (phoneHookInstalled) MultiKeyRawReaders.start(multiKeyBridge)
+        if (phoneHookInstalled) {
+            BridgeRuntimeStatus.source("policy-relay", RuntimeStatus.SourceState.READY)
+            BridgeRuntimeStatus.update(RuntimeStatus.State.RUNNING)
+            MultiKeyRawReaders.start(multiKeyBridge)
+        } else {
+            BridgeRuntimeStatus.source("policy-relay", RuntimeStatus.SourceState.MISSING)
+            BridgeRuntimeStatus.update(RuntimeStatus.State.STOPPED, RuntimeStatus.Reason.HOOK_UNAVAILABLE)
+        }
+        Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                val type = Class.forName("android.app.ActivityThread")
+                val thread = type.getMethod("currentActivityThread").invoke(null)
+                val context = type.getMethod("getSystemContext").invoke(thread) as? android.content.Context
+                if (context != null) BridgeRuntimeStatus.install(context)
+            }
+        }
         // Register cursor handling after combination handling so configured media chords win over
         // the optional volume-key cursor feature.
         CursorControlController().install(lpparam)
@@ -324,6 +343,7 @@ internal object SideKeyModule {
             "com.android.server.policy.PhoneWindowManager",
             "com.android.server.policy.PhoneWindowManagerExt"
         )
+        val volumeRoutes = VolumeBridgeRoutePolicy()
         for (className in classNames) {
             try {
                 val policyClass = XposedHelpers.findClass(className, lpparam.classLoader)
@@ -339,6 +359,7 @@ internal object SideKeyModule {
                     object : Hooker() {
                         override fun beforeHookedMethod(param: HookParam) {
                             val event = param.args[0] as? KeyEvent ?: return
+                            resolveContext(param.thisObject)?.let { BridgeRuntimeStatus.install(it) }
                             // Never consume power for a side-key combination. Also cancel pending
                             // side actions when a system power/screenshot chord starts.
                             val policyFlags = param.args.getOrNull(1) as? Int
@@ -352,9 +373,24 @@ internal object SideKeyModule {
                                     runCatching { cameraSlideBridge.value.cancelOnPower() }
                             }
                             val settings = SettingsReader.load()
-                            if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && policyFlags != null) {
-                                if (settings.multiKeyActionsEnabled) runCatching { multiKeyBridge.volume(event, policyFlags, true) }
-                                else runCatching { volumeBridge().observe(event, policyFlags, settings.standardVolumeShortcutsEnabled) }
+                            synchronized(volumeRoutes) {
+                                if (volumeRoutes.configure(settings)) {
+                                    volumeBridge().cancelActions()
+                                    multiKeyBridge.cancelActions()
+                                }
+                                if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && policyFlags != null) {
+                                    val decision = volumeRoutes.observe(VolumeInputRouter.Edge(event.keyCode, event.scanCode,
+                                        event.deviceId, event.source, event.action, event.repeatCount, event.flags,
+                                        policyFlags, event.eventTime, event.downTime))
+                                    if (decision.invalid) {
+                                        volumeBridge().invalidRoute()
+                                        multiKeyBridge.fail()
+                                    } else when (decision.route) {
+                                        VolumeBridgeRoutePolicy.Route.LEGACY -> runCatching { volumeBridge().observe(event, policyFlags, true) }
+                                        VolumeBridgeRoutePolicy.Route.MULTI_KEY -> runCatching { multiKeyBridge.volume(event, policyFlags, true) }
+                                        VolumeBridgeRoutePolicy.Route.NONE -> Unit
+                                    }
+                                }
                             }
                             GestureDiagnosticHook.logEvent("policy", event, settings.diagnosticEnabled)
                             if (settings.diagnosticEnabled && com.slimenull.customsidebuttonfunctions.gesture.SystemDiagnosticProtocol.permittedKey(event.keyCode)) {

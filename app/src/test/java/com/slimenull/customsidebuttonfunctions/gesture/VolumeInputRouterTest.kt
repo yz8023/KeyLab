@@ -104,4 +104,21 @@ class VolumeInputRouterTest {
         assertEquals(1, h.failures); assertTrue(h.actions.isEmpty())
     }
 
+    @Test fun cancelActionsRetainsPairsAndAllowsNextGestureAfterRelease() {
+        val h = Harness(); h.send(24, 0, 1, 1)
+        h.router.cancelActions(); h.send(24, 1, 2, 1); h.run(1000)
+        assertTrue(h.actions.isEmpty()); assertEquals(0, h.failures)
+        h.send(24, 0, 1001, 1001); h.send(24, 1, 1002, 1001); h.run(1402)
+        assertEquals(1, h.actions.size)
+    }
+
+    @Test fun cancelActionsDropsPendingClickAndPreservesPowerFence() {
+        val h = Harness(); h.send(24, 0, 1, 1); h.send(24, 1, 2, 1)
+        h.router.cancelActions(); h.run(1000); assertTrue(h.actions.isEmpty())
+        h.send(26, 0, 1001, 1001); h.router.cancelActions()
+        h.send(24, 0, 1002, 1002); h.send(24, 1, 1003, 1002); h.run(2000)
+        assertTrue(h.actions.isEmpty()); h.send(26, 1, 2001, 1001)
+        assertEquals(0, h.failures)
+    }
+
 }

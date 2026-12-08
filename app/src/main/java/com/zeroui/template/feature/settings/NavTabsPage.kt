@@ -37,7 +37,7 @@ private const val NAV_TABS_HEADER = 1
 @Composable
 internal fun NavTabsPage(pad: PaddingValues) {
     val controller = LocalAppController.current
-    val listed: (MainTab) -> Boolean = { it != MainTab.Components }
+    val listed: (MainTab) -> Boolean = { true }
 
     val saved = remember { controller.settings.navLayout() }
     val order = remember { mutableStateListOf<MainTab>().apply { addAll(saved.order) } }

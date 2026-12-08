@@ -74,6 +74,8 @@ internal class VolumeInputRouter(
         }
     }
     fun cancel() { fail() }
+    /** Cancel actions while retaining strict volume/power pair ownership. */
+    fun cancelActions() { runtime.stop() }
     private fun fail() {
         if (failed) return
         failed = true; power.clear(); runtime.stop()

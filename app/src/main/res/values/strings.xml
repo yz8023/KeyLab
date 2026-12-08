@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
     <string name="app_name">按键实验室（开发版）</string>
     <string name="xposed_description">为一加侧键配置单击、双击和长按动作</string>
     <string name="tab_home">首页</string>

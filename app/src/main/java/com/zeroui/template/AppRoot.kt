@@ -51,7 +51,9 @@ private fun AppNavGraph(pageTransition: PageTransition) {
             )
         }
         page<AppRoute.KeyLabDetail>(controller) { route ->
-            com.slimenull.customsidebuttonfunctions.ZeroKeyDetail(route.screen) { controller.pop() }
+            com.slimenull.customsidebuttonfunctions.ZeroKeyDetail(route.screen,
+                openDetail = { controller.pushUnique(AppRoute.KeyLabDetail(it)) },
+                onBack = { controller.pop() })
         }
         page<AppRoute.AppSettings>(controller) {
             SettingsPage(controller, R.string.zero_app_settings) { padding ->

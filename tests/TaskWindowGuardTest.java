@@ -32,7 +32,7 @@ public class TaskWindowGuardTest {
         denied(snap(1,0,0,0,1,1,"",true,true,true,false,true));
         final int[] n={0}; Fake changed=new Fake(); check(TaskWindowGuard.request(()-> ++n[0]==1?good(7,1):good(8,1),changed)==Result.TARGET_CHANGED,"task changed"); check(changed.calls==0,"changed must not invoke");
         n[0]=0; check(TaskWindowGuard.request(()-> ++n[0]==1?good(7,1):good(7,100),changed)==Result.TARGET_CHANGED,"mode changed");
-        Fake fail=new Fake();fail.throwAfter=true;check(TaskWindowGuard.request(()->good(3,1),fail)==Result.FAILED&&fail.calls==1,"no retry after throw");
+        Fake fail=new Fake();fail.throwAfter=true;check(TaskWindowGuard.request(()->good(3,1),fail)==Result.UNKNOWN&&fail.calls==1,"no retry after throw; outcome unknown");
         Fake reject=new Fake();reject.answer=false;check(TaskWindowGuard.request(()->good(3,1),reject)==Result.REJECTED&&reject.calls==1,"no retry after false");
         check(TaskWindowGuard.stillMatches(good(4,1),good(4,1)),"revalidation same");
         check(!TaskWindowGuard.stillMatches(good(4,1),good(5,1)),"revalidation changed");
@@ -47,9 +47,49 @@ public class TaskWindowGuardTest {
         check(!TaskWindowGuard.transitionObserved(good(12,1),snap(12,1,0,0,1,100,"com.example/.Main",true,true,true,false,true)),"other user not success");
         check(!TaskWindowGuard.transitionObserved(good(12,1),snap(12,0,0,0,1,100,"com.example/.Main",false,true,true,false,true)),"invisible not success");
         check(!TaskWindowGuard.transitionObserved(good(12,1),null),"missing not success");
-        check(TaskWindowGuard.requestWithTarget(()->good(12,1),reject).requestedTarget==null,"rejection has no verified target");
+        check(TaskWindowGuard.requestWithTarget(()->good(12,1),reject).requestedTarget.taskId==12,"rejection retains target for observation");
         check(TaskWindowGuard.request(null,reject)==Result.SERVICE_UNAVAILABLE,"unavailable");
         check(TaskWindowGuard.request(()->{throw new Exception();},reject)==Result.FAILED,"probe failed");
+        verificationChecks();
         System.out.println("TaskWindowGuard: request guards and exact-task postcondition checks passed");
+    }
+
+    static Snapshot tokenSnapshot(int mode, String component, boolean visible, boolean supports, Object token) {
+        return new Snapshot(42,0,0,0,1,mode,component,visible,true,true,false,supports,token);
+    }
+    static void verificationChecks() {
+        Object token = new Object();
+        Snapshot small = tokenSnapshot(100,"pkg/.First",true,true,token);
+        Snapshot full = tokenSnapshot(1,"pkg/.Second",true,false,token);
+        check(TaskWindowGuard.transitionObserved(small,full), "same container may change top activity and fullscreen support flag");
+        check(!TaskWindowGuard.transitionObserved(small,tokenSnapshot(1,"pkg/.First",true,true,new Object())), "task id reuse rejected");
+        check(!TaskWindowGuard.transitionObserved(small,tokenSnapshot(1,"pkg/.First",true,true,null)), "lost token rejected");
+        check(!TaskWindowGuard.transitionObserved(small,tokenSnapshot(1,"pkg/.First",false,true,token)), "fullscreen must be visible");
+        check(!TaskWindowGuard.sameContainer(small,full,new Object(),token), "explicit token must match original snapshot");
+        check(!TaskWindowGuard.sameContainer(small,full,token,new Object()), "explicit token must match observed snapshot");
+        var outcome = TaskWindowGuard.requestWithTarget(()->small,(target,enter)->false);
+        final int[] reads={0}, pauses={0};
+        Result result = TaskWindowGuard.verify(outcome,id->{
+            check(id==42,"verification uses dispatched id even after focus changes");
+            if (++reads[0]==1) throw new IllegalStateException("transient read");
+            return reads[0]==2?small:full;
+        },()->pauses[0]++,4);
+        check(result==Result.VERIFIED && reads[0]==3 && pauses[0]==2,"false return still verified after delayed transition");
+        outcome=TaskWindowGuard.requestWithTarget(()->small,(target,enter)->{throw new IllegalStateException("after change");});
+        check(outcome.error!=null && TaskWindowGuard.verify(outcome,id->full,()->{},1)==Result.VERIFIED,
+            "exception after side effect is verified without retry");
+        check(TaskWindowGuard.verify(outcome,id->small,()->{},1)==Result.UNKNOWN,"unobserved exception stays unknown");
+        check(TaskWindowGuard.verify(outcome,id->good(99,1),()->{},1)==Result.UNKNOWN,
+            "another task reaching fullscreen cannot verify the requested task");
+        outcome=TaskWindowGuard.requestWithTarget(()->small,(target,enter)->{
+            throw new TaskWindowGuard.Aborted(Result.SERVICE_UNAVAILABLE,"missing WCT");
+        });
+        check(outcome.requestedTarget==null && outcome.result==Result.SERVICE_UNAVAILABLE,"pre-dispatch failure has no observation target");
+        check(TaskWindowGuard.verify(outcome,id->{throw new AssertionError("unexpected read");},()->{},3)==Result.SERVICE_UNAVAILABLE,
+            "aborted request never polled");
+        outcome=TaskWindowGuard.requestWithTarget(()->small,(target,enter)->true);
+        check(TaskWindowGuard.verify(outcome,id->small,()->{throw new InterruptedException();},2)==Result.REQUESTED,
+            "interruption preserves unverified request");
+        check(Thread.interrupted(),"interruption flag restored");
     }
 }

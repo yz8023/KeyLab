@@ -106,6 +106,9 @@ internal fun BackupScreen(settings: AppSettings, onBack: () -> Unit) {
                 val preview = remember(pendingImport) { ShellCommandPreview.build(pendingImport!!) }
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.backup_confirm_text))
+                    if (com.slimenull.customsidebuttonfunctions.gesture.MultiKeySettingsPolicy.normalize(pendingImport!!) != pendingImport) {
+                        Text(stringResource(R.string.keylab_import_normalized), modifier = Modifier.padding(top = 12.dp))
+                    }
                     Text(stringResource(R.string.backup_command_count, preview.total), modifier = Modifier.padding(top = 12.dp))
                     if (preview.total > 0) {
                         Text(stringResource(R.string.backup_command_preview_note), modifier = Modifier.padding(top = 6.dp))

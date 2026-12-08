@@ -48,6 +48,10 @@ internal class ActionExecutor {
         private const val SEEDLING_ACTION = "com.oplus.seedlingservice.action.SEEDLING_SERVICE"
         private const val RECORDING_ACTION = "oplus.intent.action.START_RECORD_FROM_CUBE_BUTTON"
         private const val SMALL_WINDOW_MODE = 100
+        private const val ACTION_TIMEOUT_MS = 3000L
+        private val torchHandler = Handler(Looper.getMainLooper())
+        private val torchState = TorchRequestState(ACTION_TIMEOUT_MS)
+        private val vendorBindings = mutableMapOf<String, ServiceConnection>()
         private val windowTaskPending = AtomicBoolean(false)
         private val windowWorker = Executors.newSingleThreadExecutor { task -> Thread(task, "KeyLabTaskWindow").apply { isDaemon = true } }
         private val RECORDING_PACKAGES = listOf(
@@ -58,26 +62,16 @@ internal class ActionExecutor {
 
     private var context: Context? = null
     private var strategy: Any? = null
-    private var torchEnabled = false
-    private var flashlightMessenger: Messenger? = null
-    private var flashlightServiceConnection: ServiceConnection? = null
-    private var flashlightBindPending = false
     private val flashlightReplyMessenger = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(message: Message) {
             XposedBridge.log("CustomSideButtonFunctions: flashlight service reply what=${message.what}")
         }
     })
-    private var dndMessenger: Messenger? = null
-    private var dndServiceConnection: ServiceConnection? = null
-    private var dndBindPending = false
     private val dndReplyMessenger = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(message: Message) {
             XposedBridge.log("CustomSideButtonFunctions: DND service reply what=${message.what}")
         }
     })
-    private var ringMessenger: Messenger? = null
-    private var ringServiceConnection: ServiceConnection? = null
-    private var ringBindPending = false
     private val ringReplyMessenger = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(message: Message) {
             XposedBridge.log("CustomSideButtonFunctions: ring-mode seedling reply what=${message.what}")
@@ -128,8 +122,7 @@ internal class ActionExecutor {
             val audio = currentContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audio.dispatchMediaKeyEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0))
             audio.dispatchMediaKeyEvent(KeyEvent(downTime, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0))
-            if (vibrationEnabled) vibrateInstant(currentContext)
-            XposedBridge.log("CustomSideButtonFunctions: executed side-key combination action=$action")
+            XposedBridge.log("CustomSideButtonFunctions: side-key combination action=$action result=${ActionResult.Status.REQUESTED}")
         }.onXposedFailure("execute side-key combination")
     }
 
@@ -146,7 +139,10 @@ internal class ActionExecutor {
             Log.i("KeyLabDiag", "action_route route=$route action=${action.name} uptime=${android.os.SystemClock.uptimeMillis()}")
         }
         XposedBridge.log("CustomSideButtonFunctions: executing action=$action")
-        val currentContext = context ?: resolveSystemContext()?.also { context = it } ?: return
+        val currentContext = context ?: resolveSystemContext()?.also { context = it } ?: run {
+            XposedBridge.log("CustomSideButtonFunctions: action=$action result=${ActionResult.Status.FAILED} reason=context unavailable")
+            return
+        }
         runCatching {
             if (wakeScreen || (!interactive && settings.wakeScreenWhenOff)) {
                 // Oplus' strategy exposes the same wakeup operation used by its stock shortcut.
@@ -154,15 +150,23 @@ internal class ActionExecutor {
                     .onXposedFailure("wake screen")
             }
             var cycleMode: Int? = null
-            when (action) {
+            val result = when (action) {
                 ActionType.SHOW_RINGER -> showRingerMode(currentContext)
-                ActionType.CYCLE_RINGER -> cycleMode = cycleRinger(currentContext)
+                ActionType.CYCLE_RINGER -> {
+                    cycleMode = cycleRinger(currentContext)
+                    val audio = currentContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    if (getRingerModeInternal(audio) == cycleMode) ActionResult.confirmed()
+                    else ActionResult.failed("ringer state unconfirmed")
+                }
                 ActionType.MEDIA_PREVIOUS -> dispatchMediaKey(currentContext, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 ActionType.MEDIA_NEXT -> dispatchMediaKey(currentContext, KeyEvent.KEYCODE_MEDIA_NEXT)
                 ActionType.MEDIA_PLAY_PAUSE -> dispatchMediaKey(currentContext, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                 ActionType.TOGGLE_DND -> toggleDnd(currentContext)
                 ActionType.CAMERA -> openCamera(currentContext)
-                ActionType.FLASHLIGHT -> toggleTorch(currentContext)
+                ActionType.FLASHLIGHT -> {
+                    toggleTorch(currentContext, settings, vibrationEnabled)
+                    return
+                }
                 ActionType.RECORDING -> toggleRecording(currentContext)
                 ActionType.SCREENSHOT -> requestScreenshot(currentContext)
                 ActionType.SWAP_CURRENT_WITH_SMALL, ActionType.HIDE_SMALL_WINDOW_BACKGROUND, ActionType.NATIVE_MINIMIZE_SMALL_WINDOW -> {
@@ -174,10 +178,7 @@ internal class ActionExecutor {
                     return
                 }
                 ActionType.LOCK_SCREEN, ActionType.QUICK_SETTINGS -> {
-                    requestPrivilegedSystemAction(currentContext, action, settings, vibrationEnabled)
-                    // Dispatch is a request, not proof that system UI changed. Do not emit the
-                    // legacy generic "executed" toast for these asynchronous system actions.
-                    return
+                    requestPrivilegedSystemAction(currentContext, action)
                 }
                 ActionType.COMMON_FUNCTION -> executeCommon(currentContext, custom.commonAction)
                 ActionType.XIAOBU_SHORTCUT -> executeXiaobuShortcut(currentContext, custom.xiaobuShortcutId)
@@ -190,8 +191,15 @@ internal class ActionExecutor {
                 )
                 ActionType.NONE -> return
             }
-            feedback(currentContext, action, settings, cycleMode, vibrationEnabled)
-        }.onXposedFailure("execute action")
+            reportResult(currentContext, action, settings, result, cycleMode, vibrationEnabled)
+        }.onXposedFailure("execute action").onFailure {
+            val result = when (it) {
+                is SecurityException -> ActionResult.rejected("permission denied")
+                is android.content.ActivityNotFoundException -> ActionResult.unsupported("activity target unavailable")
+                else -> ActionResult.failed(it.javaClass.simpleName)
+            }
+            reportResult(currentContext, action, settings, result, null, false)
+        }
     }
 
     private fun requestWindowSwap(context: Context, settings: AppSettings, vibrationEnabled: Boolean, windowAction: ActionType) {
@@ -207,23 +215,41 @@ internal class ActionExecutor {
                         ActionType.NATIVE_MINIMIZE_SMALL_WINDOW -> CurrentTaskWindowAction.minimizeSmall(context, settings)
                         else -> CurrentTaskWindowAction.swap(context, settings)
                     }
-                    XposedBridge.log("CustomSideButtonFunctions: task-window swap=$result")
+                    XposedBridge.log("CustomSideButtonFunctions: task-window action=$windowAction result=$result")
                     if (settings.diagnosticEnabled) runCatching {
-                        Log.i("KeyLabDiag", "swap_result result=${result.name} uptime=${android.os.SystemClock.uptimeMillis()}")
+                        Log.i("KeyLabDiag", "swap_result result=${result.name} action=${windowAction.name} uptime=${android.os.SystemClock.uptimeMillis()}")
                     }
                     if (result == TaskWindowSwapGuard.Result.VERIFIED) {
                         if (vibrationEnabled) vibrateInstant(context)
                         if (settings.toastEnabled) showToast(context, if (windowAction == ActionType.HIDE_SMALL_WINDOW_BACKGROUND) { if (chinese) "已观察到小窗不再可见" else "Observed window no longer visible" }
                                 else { if (chinese) "已观察到双任务互换" else "Observed both tasks swap" })
-                    } else showToast(context, if (windowAction == ActionType.HIDE_SMALL_WINDOW_BACKGROUND) { if (chinese) "后台收起未确认，请检查窗口状态" else "Background hide not verified; check window" }
-                        else if (windowAction == ActionType.NATIVE_MINIMIZE_SMALL_WINDOW) { if (chinese) "系统迷你收起请求未确认，请检查窗口" else "Native minimize not verified; check window" }
+                    } else showToast(context, if (result == TaskWindowSwapGuard.Result.ROLLED_BACK) {
+                        if (chinese) "互换未完成，已恢复原窗口状态" else "Swap declined; original window modes restored"
+                    } else if (result == TaskWindowSwapGuard.Result.UNSAFE) {
+                        if (chinese) "窗口目标不唯一、状态不符或能力不可用，请查看日志" else "Window target ambiguous, ineligible or unavailable; check logs"
+                    } else if (result == TaskWindowSwapGuard.Result.CHANGED) {
+                        if (chinese) "窗口或设置已变化，操作已停止" else "Window or settings changed; operation stopped"
+                    } else if (result == TaskWindowSwapGuard.Result.FIRST_REJECTED) {
+                        if (chinese) "系统拒绝窗口请求，请查看日志" else "System rejected window request; check logs"
+                    } else if (result == TaskWindowSwapGuard.Result.FAILED) {
+                        if (chinese) "窗口能力准备失败，请查看阶段日志" else "Window preparation failed; check stage logs"
+                    } else if (result == TaskWindowSwapGuard.Result.UNKNOWN) {
+                        if (chinese) "窗口调用异常，结果待确认，请检查窗口及日志" else "Window call failed with unknown outcome; check window and logs"
+                    } else if (windowAction == ActionType.HIDE_SMALL_WINDOW_BACKGROUND) { if (chinese) "后台收起未确认，请检查窗口状态" else "Background hide not verified; check window" }
+                        else if (windowAction == ActionType.NATIVE_MINIMIZE_SMALL_WINDOW) { if (chinese) "已发送厂商 MINI 事件，事件语义、迷你形态及边缘收起效果待设备确认" else "Vendor MINI event sent; event semantics, mini shape and edge stashing need device verification" }
                         else { if (chinese) "互换未完成，可能只改变了一个窗口，请检查" else "Swap incomplete; one window may have changed" })
                 } catch (error: Throwable) {
-                    XposedBridge.log("CustomSideButtonFunctions: task-window swap failed: ${error.javaClass.simpleName}")
-                    showToast(context, if (chinese) "互换失败，请检查窗口状态" else "Swap failed; check window state")
+                    XposedBridge.log("CustomSideButtonFunctions: task-window action=$windowAction failed: ${error.javaClass.name}: ${error.message}")
+                    XposedBridge.log(error)
+                    showToast(context, if (chinese) "窗口操作异常，请检查窗口状态和日志" else "Window action failed; check window state and logs")
                 } finally { windowTaskPending.set(false) }
             }
-        } catch (_: Throwable) { windowTaskPending.set(false); showToast(context, if (chinese) "互换不可用" else "Swap unavailable") }
+        } catch (error: Throwable) {
+            windowTaskPending.set(false)
+            XposedBridge.log("CustomSideButtonFunctions: task-window action=$windowAction worker unavailable")
+            XposedBridge.log(error)
+            showToast(context, if (chinese) "窗口操作不可用，请查看日志" else "Window action unavailable; check logs")
+        }
     }
 
     /** One in-flight request, off the policy thread. Acceptance is not transition verification. */
@@ -238,7 +264,7 @@ internal class ActionExecutor {
                 try {
                     val result = CurrentTaskWindowAction.request(context, settings, custom, restoreVisibleSmall)
                     if (settings.diagnosticEnabled) runCatching {
-                        Log.i("KeyLabDiag", "window_result result=${result.name} uptime=${android.os.SystemClock.uptimeMillis()}")
+                        Log.i("KeyLabDiag", "window_result result=${result.name} action=${if (restoreVisibleSmall) ActionType.RESTORE_VISIBLE_SMALL_WINDOW else ActionType.TOGGLE_CURRENT_TASK_WINDOW} uptime=${android.os.SystemClock.uptimeMillis()}")
                     }
                     XposedBridge.log("CustomSideButtonFunctions: task-window request=$result")
                     when (result) {
@@ -250,12 +276,17 @@ internal class ActionExecutor {
                         TaskWindowGuard.Result.REQUESTED -> {
                             // Acceptance is not proof of a transition. Surface this
                             // even when optional success feedback is disabled.
-                            showToast(context, if (chinese) "已发送小窗请求，未能确认切换" else "Window request sent; transition not verified")
+                            showToast(context, if (chinese) "已发送窗口请求，切换结果待确认" else "Window request sent; transition unverified")
                         }
-                        else -> showToast(context, if (chinese) "无法切换当前任务：不支持、状态变化或系统拒绝" else "Cannot toggle task: unsupported, target changed, or system rejected")
+                        TaskWindowGuard.Result.UNKNOWN -> showToast(context, if (chinese) "窗口调用异常，结果待确认，请检查窗口及日志" else "Window call outcome unknown; check window and logs")
+                        TaskWindowGuard.Result.TARGET_CHANGED -> showToast(context, if (chinese) "窗口目标或设置已变化，操作已停止" else "Window target or settings changed; operation stopped")
+                        TaskWindowGuard.Result.REJECTED -> showToast(context, if (chinese) "系统拒绝窗口请求" else "System rejected window request")
+                        TaskWindowGuard.Result.SERVICE_UNAVAILABLE -> showToast(context, if (chinese) "窗口接口或任务 token 不可用，请查看阶段日志" else "Window API or task token unavailable; check stage logs")
+                        else -> showToast(context, if (chinese) "缺少合格窗口目标或读取失败，请查看阶段日志" else "No eligible window target or task read failed; check stage logs")
                     }
                 } catch (error: Throwable) {
                     XposedBridge.log("CustomSideButtonFunctions: task-window request failed: ${error.javaClass.simpleName}")
+                    XposedBridge.log(error)
                     showToast(context, if (chinese) "小窗切换失败，请查看模块日志" else "Window request failed; check module logs")
                 } finally { windowTaskPending.set(false) }
             }
@@ -267,9 +298,7 @@ internal class ActionExecutor {
     }
 
     /** No shell fallback: a failed Binder call may already have caused a side effect. */
-    private fun requestPrivilegedSystemAction(
-        context: Context, action: ActionType, settings: AppSettings, vibrationEnabled: Boolean
-    ) {
+    private fun requestPrivilegedSystemAction(context: Context, action: ActionType): ActionResult {
         val result = when (action) {
             ActionType.LOCK_SCREEN -> {
                 val service = runCatching {
@@ -286,13 +315,10 @@ internal class ActionExecutor {
             else -> SystemActionBridge.Result.UNAVAILABLE
         }
         XposedBridge.log("CustomSideButtonFunctions: system action=$action request=$result")
-        val chinese = java.util.Locale.getDefault().language == "zh"
-        if (result == SystemActionBridge.Result.REQUESTED) {
-            if (vibrationEnabled) vibrateInstant(context)
-            if (settings.toastEnabled) showToast(context, if (chinese) "已向系统发送请求，效果取决于系统" else "Request sent; behavior depends on the system")
-        } else {
-            // Failure is surfaced even if the optional success-toast setting is off.
-            showToast(context, if (chinese) "系统动作不可用或请求失败，请查看模块日志" else "System action unavailable or failed; check module logs")
+        return when (result) {
+            SystemActionBridge.Result.REQUESTED -> ActionResult.requested()
+            SystemActionBridge.Result.UNAVAILABLE -> ActionResult.unsupported("system action unavailable")
+            else -> ActionResult.failed("system action request failed")
         }
     }
 
@@ -304,18 +330,19 @@ internal class ActionExecutor {
         threadClass.getMethod("getSystemContext").invoke(thread) as? Context
     }.onXposedFailure("resolve system context").getOrNull()
 
-    private fun showRingerMode(context: Context) {
+    private fun showRingerMode(context: Context): ActionResult {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        sendRingModeSeedling(context, getRingerModeInternal(audio))
+        return sendRingModeSeedling(context, getRingerModeInternal(audio))
     }
 
-    private fun dispatchMediaKey(context: Context, keyCode: Int) {
+    private fun dispatchMediaKey(context: Context, keyCode: Int): ActionResult {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val downTime = android.os.SystemClock.uptimeMillis()
         audio.dispatchMediaKeyEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0))
         audio.dispatchMediaKeyEvent(
             KeyEvent(downTime, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0)
         )
+        return ActionResult.requested()
     }
 
     private fun cycleRinger(context: Context): Int {
@@ -362,54 +389,22 @@ internal class ActionExecutor {
         audio.ringerMode = mode
     }
 
-    private fun toggleDnd(context: Context) {
+    private fun toggleDnd(context: Context): ActionResult {
         // ColorOS SystemUI owns ZenModeController and the associated fluid-cloud/UI effects.
-        if (toggleDndThroughSystemUi(context)) return
-
-        // Keep this framework path for ROMs without the Oplus service.
-        val notification = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !notification.isNotificationPolicyAccessGranted) {
-            showToast(context, "Please grant Do Not Disturb access permission first")
-            return
-        }
-        notification.setInterruptionFilter(
-            if (notification.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE)
-                android.app.NotificationManager.INTERRUPTION_FILTER_ALL
-            else android.app.NotificationManager.INTERRUPTION_FILTER_NONE
-        )
-    }
-
-    private fun toggleDndThroughSystemUi(context: Context): Boolean {
-        dndMessenger?.let { messenger -> return sendDndCommand(messenger) }
-        if (dndBindPending) return true
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                dndBindPending = false
-                val messenger = Messenger(service)
-                dndMessenger = messenger
-                XposedBridge.log("CustomSideButtonFunctions: connected to $name")
-                if (!sendDndCommand(messenger)) dndMessenger = null
-            }
-
-            override fun onServiceDisconnected(name: ComponentName) {
-                dndMessenger = null
-                dndBindPending = false
-                XposedBridge.log("CustomSideButtonFunctions: disconnected from $name")
-            }
-        }
         val intent = Intent().setComponent(ComponentName(SYSTEM_UI_PACKAGE, DND_SERVICE))
-        dndServiceConnection = connection
-        dndBindPending = true
-        val bound = runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onXposedFailure("bind DND service").getOrDefault(false)
-        if (!bound) {
-            dndServiceConnection = null
-            dndBindPending = false
-            return false
+        return requestVendorService(context, "DND", intent, ::sendDndCommand) {
+            // Only a definite bind refusal permits the framework fallback.
+            val notification = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (!notification.isNotificationPolicyAccessGranted) ActionResult.rejected("Do Not Disturb access required")
+            else {
+                notification.setInterruptionFilter(
+                    if (notification.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE)
+                        android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                    else android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+                )
+                ActionResult.requested()
+            }
         }
-        XposedBridge.log("CustomSideButtonFunctions: binding $DND_SERVICE")
-        return true
     }
 
     private fun sendDndCommand(messenger: Messenger): Boolean = runCatching {
@@ -423,37 +418,68 @@ internal class ActionExecutor {
         true
     }.onXposedFailure("send DND service command").getOrDefault(false)
 
-    private fun sendRingModeSeedling(context: Context, mode: Int): Boolean {
-        ringMessenger?.let { messenger -> return sendRingModeMessage(messenger, mode) }
-        if (ringBindPending) return true
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                ringBindPending = false
-                val messenger = Messenger(service)
-                ringMessenger = messenger
-                XposedBridge.log("CustomSideButtonFunctions: connected to $name")
-                if (!sendRingModeMessage(messenger, mode)) ringMessenger = null
-            }
-
-            override fun onServiceDisconnected(name: ComponentName) {
-                ringMessenger = null
-                ringBindPending = false
-                XposedBridge.log("CustomSideButtonFunctions: disconnected from $name")
-            }
-        }
+    private fun sendRingModeSeedling(context: Context, mode: Int): ActionResult {
         val intent = Intent(SEEDLING_ACTION).setPackage(SYSTEM_UI_PACKAGE)
-        ringServiceConnection = connection
-        ringBindPending = true
-        val bound = runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onXposedFailure("bind ring-mode seedling service").getOrDefault(false)
-        if (!bound) {
-            ringServiceConnection = null
-            ringBindPending = false
-            return false
+        return requestVendorService(context, "ringer", intent, { sendRingModeMessage(it, mode) })
+    }
+
+    /** Binding and Messenger.send acknowledge dispatch only; replies have no verified state contract. */
+    private fun requestVendorService(
+        context: Context, key: String, intent: Intent, send: (Messenger) -> Boolean,
+        unavailable: () -> ActionResult = { ActionResult.unsupported("$key service unavailable") }
+    ): ActionResult {
+        val posted = torchHandler.post {
+            fun report(result: ActionResult) {
+                XposedBridge.log("CustomSideButtonFunctions: service=$key result=${result.status} reason=${result.reason}")
+                if (result.status != ActionResult.Status.REQUESTED) showToast(context, "$key: ${result.status} (${result.reason})")
+            }
+            if (vendorBindings.containsKey(key)) {
+                report(ActionResult.rejected("service request pending"))
+                return@post
+            }
+            var finished = false
+            var bindingAttempted = false
+            val deadline = android.os.SystemClock.elapsedRealtime() + ACTION_TIMEOUT_MS
+            lateinit var timeout: Runnable
+            lateinit var connection: ServiceConnection
+            fun finish(result: ActionResult) {
+                if (finished) return
+                finished = true
+                torchHandler.removeCallbacks(timeout)
+                vendorBindings.remove(key)
+                if (bindingAttempted) runCatching { context.unbindService(connection) }.onXposedFailure("unbind $key")
+                report(result)
+            }
+            connection = object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                    if (finished) return
+                    if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                        finish(ActionResult.failed("service binding timed out"))
+                        return
+                    }
+                    val result = runCatching {
+                        if (send(Messenger(service))) ActionResult.requested() else ActionResult.failed("service send failed")
+                    }.onXposedFailure("send $key").getOrElse { ActionResult.failed(it.javaClass.simpleName) }
+                    finish(result)
+                }
+                override fun onServiceDisconnected(name: ComponentName) { finish(ActionResult.failed("service disconnected")) }
+                override fun onNullBinding(name: ComponentName) { finish(ActionResult.unsupported("null binding")) }
+                override fun onBindingDied(name: ComponentName) { finish(ActionResult.failed("binding died")) }
+            }
+            timeout = Runnable { finish(ActionResult.failed("service binding timed out")) }
+            vendorBindings[key] = connection
+            if (!torchHandler.postDelayed(timeout, ACTION_TIMEOUT_MS)) {
+                finish(ActionResult.failed("timeout scheduling failed"))
+                return@post
+            }
+            try {
+                bindingAttempted = true
+                if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) finish(unavailable())
+            } catch (error: Throwable) {
+                finish(ActionResult.failed(error.javaClass.simpleName))
+            }
         }
-        XposedBridge.log("CustomSideButtonFunctions: binding ring-mode seedling service")
-        return true
+        return if (posted) ActionResult.requested() else ActionResult.failed("$key request handler unavailable")
     }
 
     private fun sendRingModeMessage(messenger: Messenger, mode: Int): Boolean = runCatching {
@@ -470,23 +496,24 @@ internal class ActionExecutor {
         true
     }.onXposedFailure("send ring-mode seedling command").getOrDefault(false)
 
-    private fun openCamera(context: Context) {
+    private fun openCamera(context: Context): ActionResult {
         // Open the camera itself, including over the lock screen, rather than request a capture result.
         context.startActivity(
             Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+        return ActionResult.requested()
     }
 
     /** Uses the same ColorOS action-button entry that starts or finishes a recording. */
-    private fun toggleRecording(context: Context) {
+    private fun toggleRecording(context: Context): ActionResult {
         val packageName = RECORDING_PACKAGES.firstOrNull { packageName ->
             val intent = Intent(RECORDING_ACTION).setPackage(packageName)
             context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
         }
         if (packageName == null) {
             XposedBridge.log("CustomSideButtonFunctions: ColorOS recorder activity is unavailable")
-            return
+            return ActionResult.unsupported("recorder activity unavailable")
         }
         val intent = Intent(RECORDING_ACTION)
             .setPackage(packageName)
@@ -502,77 +529,120 @@ internal class ActionExecutor {
         }.onXposedFailure("start system recorder as current user").getOrDefault(false)
         if (!startedAsCurrentUser) context.startActivity(intent)
         XposedBridge.log("CustomSideButtonFunctions: triggered system recorder action package=$packageName")
+        return ActionResult.requested()
     }
 
-    private fun toggleTorch(context: Context) {
-        // ColorOS owns the flashlight state in SystemUI. Its stock action binds this service and
-        // sends the long-press command, which toggles the flashlight through FlashlightController
-        // and updates ColorOS' animation/state integration.
-        val success = toggleTorchThroughSystemUi(context) || toggleTorchThroughDefault(context)
+    private fun toggleTorch(context: Context, settings: AppSettings, vibrationEnabled: Boolean) {
+        // All requests, service callbacks and camera observations share one looper.
+        val posted = torchHandler.post {
+            val accepted = torchState.begin(android.os.SystemClock.elapsedRealtime())
+            reportResult(context, ActionType.FLASHLIGHT, settings, accepted, null, false)
+            if (accepted.status != ActionResult.Status.REQUESTED) return@post
+            val id = torchState.activeId ?: return@post
+            var camera: CameraManager? = null
+            var connection: ServiceConnection? = null
+            var bindingAttempted = false
+            var finished = false
+            var registered = false
+            lateinit var callback: CameraManager.TorchCallback
+            lateinit var timeout: Runnable
 
-        // update status
-        torchEnabled = !torchEnabled
-    }
-
-    private fun toggleTorchThroughSystemUi(context: Context): Boolean {
-        if (torchEnabled) {
-            // When already enabled, toggle through system UI
-            return false
-        }
-
-        XposedBridge.log("try system ui toggle")
-
-        flashlightMessenger?.let { messenger ->
-            return sendFlashlightCommand(messenger)
-        }
-        if (flashlightBindPending) return true
-
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                flashlightBindPending = false
-                val messenger = Messenger(service)
-                flashlightMessenger = messenger
-                XposedBridge.log("CustomSideButtonFunctions: connected to $name")
-                if (!sendFlashlightCommand(messenger)) {
-                    flashlightMessenger = null
+            fun finish(result: ActionResult) {
+                if (finished) return
+                finished = true
+                torchHandler.removeCallbacks(timeout)
+                if (registered) runCatching { camera?.unregisterTorchCallback(callback) }
+                    .onXposedFailure("unregister torch callback")
+                if (bindingAttempted) connection?.let { serviceConnection ->
+                    runCatching { context.unbindService(serviceConnection) }.onXposedFailure("unbind flashlight service")
                 }
+                reportResult(context, ActionType.FLASHLIGHT, settings, result, null, vibrationEnabled)
             }
 
-            override fun onServiceDisconnected(name: ComponentName) {
-                flashlightMessenger = null
-                flashlightBindPending = false
-                XposedBridge.log("CustomSideButtonFunctions: disconnected from $name")
+            fun fail(reason: String) {
+                torchState.fail(id, reason)?.let { finish(it) }
+            }
+
+            timeout = Runnable {
+                torchState.expire(id, android.os.SystemClock.elapsedRealtime())?.let { finish(it) }
+            }
+            if (!torchHandler.postDelayed(timeout, ACTION_TIMEOUT_MS)) {
+                fail("torch timeout scheduling failed")
+                return@post
+            }
+            try {
+                val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: run {
+                    torchState.unavailable(id)?.let { finish(it) }
+                    return@post
+                }
+                camera = manager
+                val cameraId = manager.cameraIdList.firstOrNull { candidate ->
+                    manager.getCameraCharacteristics(candidate).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+                if (cameraId == null) {
+                    torchState.unavailable(id)?.let { finish(it) }
+                    return@post
+                }
+
+                fun dispatch(target: Boolean, messenger: Messenger? = null) {
+                    if (finished || torchState.activeId != id) return
+                    if (!torchState.markDispatched(id, android.os.SystemClock.elapsedRealtime())) {
+                        fail("torch dispatch expired")
+                        return
+                    }
+                    try {
+                        if (messenger != null) {
+                            // A failed send has an unknown outcome; avoid a second toggle.
+                            if (!sendFlashlightCommand(messenger)) fail("flashlight service send failed")
+                        } else manager.setTorchMode(cameraId, target)
+                    } catch (error: Throwable) {
+                        XposedBridge.log(error)
+                        fail("torch dispatch ${error.javaClass.simpleName}")
+                    }
+                }
+
+                callback = object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(changedId: String, enabled: Boolean) {
+                        if (finished || changedId != cameraId) return
+                        val step = torchState.observe(id, enabled, android.os.SystemClock.elapsedRealtime())
+                        step.result?.let { finish(it) }
+                        val target = step.target ?: return
+                        if (!target) {
+                            dispatch(target)
+                            return
+                        }
+                        // Preserve the vendor entry for enabling, with a fresh observed baseline.
+                        val serviceConnection = object : ServiceConnection {
+                            override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                                if (finished) return
+                                runCatching { dispatch(target, Messenger(service)) }
+                                    .onFailure { fail("flashlight service ${it.javaClass.simpleName}") }
+                            }
+                            override fun onServiceDisconnected(name: ComponentName) { fail("flashlight service disconnected") }
+                            override fun onNullBinding(name: ComponentName) { fail("flashlight service null binding") }
+                            override fun onBindingDied(name: ComponentName) { fail("flashlight service binding died") }
+                        }
+                        connection = serviceConnection
+                        val intent = Intent().setComponent(ComponentName(SYSTEM_UI_PACKAGE, FLASHLIGHT_SERVICE))
+                        bindingAttempted = true
+                        val bound = runCatching { context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE) }
+                            .onXposedFailure("bind flashlight service").getOrDefault(false)
+                        if (!bound) dispatch(target)
+                    }
+
+                    override fun onTorchModeUnavailable(changedId: String) {
+                        if (!finished && changedId == cameraId) torchState.unavailable(id)?.let { finish(it) }
+                    }
+                }
+                registered = true
+                manager.registerTorchCallback(callback, torchHandler)
+            } catch (error: Throwable) {
+                XposedBridge.log(error)
+                fail("torch setup ${error.javaClass.simpleName}")
             }
         }
-        val intent = Intent().setComponent(ComponentName(SYSTEM_UI_PACKAGE, FLASHLIGHT_SERVICE))
-        flashlightServiceConnection = connection
-        flashlightBindPending = true
-        val bound = runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onFailure {
-            XposedBridge.log("CustomSideButtonFunctions: cannot bind flashlight service: ${it.message}")
-        }.getOrDefault(false)
-        if (!bound) {
-            flashlightServiceConnection = null
-            flashlightBindPending = false
-            return false
-        }
-        XposedBridge.log("CustomSideButtonFunctions: binding $FLASHLIGHT_SERVICE")
-        return true
-    }
-
-    private fun toggleTorchThroughDefault(context: Context): Boolean {
-
-        XposedBridge.log("try camera control toggle")
-        // Keep the CameraManager path for ROMs without an exposed vendor strategy (and for the
-        // generic PhoneWindowManager/raw-input fallbacks).
-        val camera = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val cameraId = camera.cameraIdList.firstOrNull { id ->
-            camera.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: return false
-        val torchNewState = !torchEnabled
-        camera.setTorchMode(cameraId, torchNewState)
-        return true
+        if (!posted) reportResult(context, ActionType.FLASHLIGHT, settings,
+            ActionResult.failed("torch handler unavailable"), null, false)
     }
 
     private fun sendFlashlightCommand(messenger: Messenger): Boolean = runCatching {
@@ -588,8 +658,8 @@ internal class ActionExecutor {
         XposedBridge.log("CustomSideButtonFunctions: flashlight service command failed: ${it.message}")
     }.getOrDefault(false)
 
-    private fun requestScreenshot(context: Context) {
-        if (requestScreenshotWithHelper(context)) return
+    private fun requestScreenshot(context: Context): ActionResult {
+        if (requestScreenshotWithHelper(context)) return ActionResult.requested()
         val statusBar = context.getSystemService("statusbar")
         val requested = runCatching {
             val method = statusBar?.javaClass?.declaredMethods?.firstOrNull {
@@ -610,13 +680,14 @@ internal class ActionExecutor {
             true
         }.onXposedFailure("request screenshot through status bar").getOrDefault(false)
         if (!requested) {
-            executeShell("service call color_screenshot 1") {
+            return executeShell("service call color_screenshot 1") {
                 context.sendBroadcast(
                     Intent("com.android.systemui.action.SCREENSHOT").setPackage("com.android.systemui")
                 )
                 context.sendBroadcast(Intent("android.intent.action.SCREENSHOT").setPackage("com.android.systemui"))
             }
         }
+        return ActionResult.requested()
     }
 
     /** Uses the framework's ScreenshotHelper so the request reaches SystemUI without a shell. */
@@ -654,19 +725,18 @@ internal class ActionExecutor {
         true
     }.onXposedFailure("request screenshot through ScreenshotHelper").getOrDefault(false)
 
-    private fun executeCommon(context: Context, action: CommonAction) {
+    private fun executeCommon(context: Context, action: CommonAction): ActionResult =
         when (action) {
             CommonAction.WECHAT_PAY -> startWechatShortcut(context, "launch_type_offline_wallet")
             CommonAction.WECHAT_SCAN -> startWechatShortcut(context, "launch_type_scan_qrcode")
             CommonAction.ALIPAY_PAY -> openUrl(context, "alipays://platformapi/startapp?saId=20000056")
             CommonAction.ALIPAY_RECEIVE -> openUrl(context, "alipays://platformapi/startapp?appId=20000123")
             CommonAction.ALIPAY_SCAN -> openUrl(context, "alipays://platformapi/startapp?saId=10000007")
-            CommonAction.FLASH_MEMORY -> startFlashMemory()
+            CommonAction.FLASH_MEMORY -> startFlashMemory(context)
             CommonAction.XIAOBU_MEMORY -> startActivity(context, "com.oplus.aimemory", "com.oplus.aimemory.MainActivity", "")
         }
-    }
 
-    private fun startWechatShortcut(context: Context, launchType: String) {
+    private fun startWechatShortcut(context: Context, launchType: String): ActionResult {
         val intent = Intent("com.tencent.mm.ui.ShortCutDispatchAction")
             .setComponent(ComponentName("com.tencent.mm", "com.tencent.mm.ui.ShortCutDispatchActivity"))
             .setPackage("com.tencent.mm")
@@ -674,6 +744,7 @@ internal class ActionExecutor {
             .putExtra("LauncherUI.From.Scaner.Shortcut", false)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         context.startActivity(intent)
+        return ActionResult.requested()
     }
 
     private fun startActivity(
@@ -682,7 +753,8 @@ internal class ActionExecutor {
         className: String,
         action: String,
         launchInSmallWindow: Boolean = false
-    ) {
+    ): ActionResult {
+        if (packageName.isBlank()) return ActionResult.rejected("empty activity package")
         val intent = if (className.isBlank()) {
             context.packageManager.getLaunchIntentForPackage(packageName)
                 ?: Intent(Intent.ACTION_MAIN)
@@ -700,50 +772,41 @@ internal class ActionExecutor {
                 context.startActivity(intent, options.toBundle())
                 true
             }.onXposedFailure("launch Activity in small-window mode").getOrDefault(false)
-            if (launched) return
+            if (launched) return ActionResult.requested()
             XposedBridge.log("CustomSideButtonFunctions: small-window launch unavailable, falling back to normal launch")
         }
         context.startActivity(intent)
+        return ActionResult.requested()
     }
 
-    private fun startCustomActivity(context: Context, custom: CustomActionSettings) {
-        if (custom.activityPackage.isBlank()) {
-            XposedBridge.log("CustomSideButtonFunctions: custom Activity package is empty")
-            return
-        }
-        startActivity(
+    private fun startCustomActivity(context: Context, custom: CustomActionSettings): ActionResult =
+        ActionResult.configured(custom.activityPackage) { startActivity(
             context,
             custom.activityPackage,
             custom.activityClass,
             custom.activityAction,
             custom.launchInSmallWindow
-        )
-    }
+        ) }
 
-    private fun openUrl(context: Context, value: String) {
-        if (value.isBlank()) {
-            XposedBridge.log("CustomSideButtonFunctions: custom Url Scheme is empty")
-            return
-        }
+    private fun openUrl(context: Context, value: String): ActionResult = ActionResult.configured(value) {
+        if (Uri.parse(value).scheme.isNullOrBlank()) return@configured ActionResult.rejected("URL scheme required")
         context.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(value))
                 .addCategory(Intent.CATEGORY_BROWSABLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         )
+        ActionResult.requested()
     }
 
-    private fun startFlashMemory() {
-        val currentContext = context ?: resolveSystemContext()?.also { context = it } ?: return
-        runCatching {
-            val intent = resolveFlashNotesIntent(currentContext)
-                ?: error("no compatible Flash Notes service found")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                currentContext.startForegroundService(intent)
-            } else {
-                currentContext.startService(intent)
-            }
-            XposedBridge.log("CustomSideButtonFunctions: triggered ColorOS Flash Notes service")
-        }.onXposedFailure("start Flash Notes service")
+    private fun startFlashMemory(context: Context): ActionResult {
+        val intent = resolveFlashNotesIntent(context)
+            ?: return ActionResult.unsupported("Flash Notes service unavailable")
+        val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+        return if (started != null) ActionResult.requested() else ActionResult.failed("Flash Notes service rejected")
     }
 
     /**
@@ -788,10 +851,9 @@ internal class ActionExecutor {
         val action: String
     )
 
-    private fun executeXiaobuShortcut(context: Context, shortcutId: String) {
-        if (shortcutId.isBlank()) {
-            XposedBridge.log("CustomSideButtonFunctions: Xiaobu shortcut id is empty")
-            return
+    private fun executeXiaobuShortcut(context: Context, shortcutId: String): ActionResult = ActionResult.configured(shortcutId) {
+        if (context.packageManager.resolveContentProvider("com.coloros.shortcuts.basecard.provider.FunctionSpecProvider", 0) == null) {
+            return@configured ActionResult.unsupported("Xiaobu shortcut provider unavailable")
         }
         val params = Bundle().apply {
             putString("tag", shortcutId)
@@ -803,6 +865,7 @@ internal class ActionExecutor {
             null,
             params
         )
+        ActionResult.requested()
     }
 
     private fun executeShell(
@@ -810,18 +873,44 @@ internal class ActionExecutor {
         showToast: Boolean = true,
         preferSu: Boolean = false,
         onFailure: (() -> Unit)? = null
-    ) {
-        if (command.isBlank()) {
-            XposedBridge.log("CustomSideButtonFunctions: shell command is empty")
-            return
-        }
+    ): ActionResult = ActionResult.configured(command) {
+        val currentContext = context ?: return@configured ActionResult.failed("shell context unavailable")
         Thread {
-            val currentContext = context ?: return@Thread
-            if (!ShellCommandRunner.executeAsRoot(currentContext, command, showToast, preferSu)) onFailure?.invoke()
+            val requested = runCatching { ShellCommandRunner.executeAsRoot(currentContext, command, showToast, preferSu) }
+                .onXposedFailure("dispatch shell command").getOrDefault(false)
+            XposedBridge.log("CustomSideButtonFunctions: shell result=${if (requested) ActionResult.Status.REQUESTED else ActionResult.Status.FAILED}")
+            if (!requested) {
+                this.showToast(currentContext, "Shell request failed")
+                runCatching { onFailure?.invoke() }.onXposedFailure("shell dispatch fallback")
+            }
         }.apply {
             isDaemon = true
             name = "CustomSideButtonShell"
             start()
+        }
+        ActionResult.requested()
+    }
+
+    private fun reportResult(
+        context: Context, action: ActionType, settings: AppSettings, result: ActionResult,
+        cycleMode: Int?, vibrationEnabled: Boolean
+    ) {
+        XposedBridge.log("CustomSideButtonFunctions: action=$action result=${result.status} reason=${result.reason}")
+        if (result.allowsSuccessFeedback) {
+            feedback(context, action, settings, cycleMode, vibrationEnabled)
+            return
+        }
+        val chinese = java.util.Locale.getDefault().language == "zh"
+        if (result.status == ActionResult.Status.REQUESTED) {
+            if (settings.toastEnabled) showToast(context,
+                if (chinese) "动作请求已受理，效果待确认" else "Action requested; outcome unverified")
+        } else {
+            val message = when (result.status) {
+                ActionResult.Status.UNSUPPORTED -> if (chinese) "动作能力或目标不可用" else "Action capability or target unavailable"
+                ActionResult.Status.REJECTED -> if (chinese) "动作请求已拒绝，请检查配置、权限或处理中请求" else "Action rejected; check configuration, permissions or pending request"
+                else -> if (chinese) "动作失败或状态确认超时，请查看日志" else "Action failed or observation timed out; check logs"
+            }
+            showToast(context, message)
         }
     }
 

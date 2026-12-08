@@ -4,6 +4,11 @@
 
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
+    <permission
+        android:name="${applicationId}.permission.RUNTIME_STATUS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.RUNTIME_STATUS" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

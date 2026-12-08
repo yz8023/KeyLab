@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.slimenull.customsidebuttonfunctions.data.XposedServiceManager
@@ -58,6 +59,7 @@ private fun liveStatusRes(status: String): Int = when (status) {
 @Composable
 internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var start by rememberSaveable { mutableLongStateOf(0L) }
     var enabledForSession by rememberSaveable { mutableStateOf(false) }
@@ -84,17 +86,17 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                     val stream = context.contentResolver.openOutputStream(uri) ?: error("Cannot open document")
                     stream.use { it.write(report.toByteArray(Charsets.UTF_8)) }
                 }
-            }.fold({ context.getString(R.string.auto_diag_export_ok) },
-                { context.getString(R.string.auto_diag_export_error, it.message ?: it.javaClass.simpleName) })
+            }.fold({ resources.getString(R.string.auto_diag_export_ok) },
+                { resources.getString(R.string.auto_diag_export_error, it.message ?: it.javaClass.simpleName) })
         }
     }
     fun restore(): String {
-        if (!systemLogsRequested) return context.getString(R.string.auto_diag_app_only)
-        if (!enabledForSession) return context.getString(R.string.auto_diag_manual_off)
+        if (!systemLogsRequested) return resources.getString(R.string.auto_diag_app_only)
+        if (!enabledForSession) return resources.getString(R.string.auto_diag_manual_off)
         enabledForSession = false
         val current = ZeroKeySettings.value ?: settings
         val result = ZeroKeySettings.applyImported(current.copy(diagnosticEnabled = false))
-        return context.getString(if (result.localSaved && result.remoteSynced) R.string.auto_diag_auto_off else R.string.auto_diag_restore_failed)
+        return resources.getString(if (result.localSaved && result.remoteSynced) R.string.auto_diag_auto_off else R.string.auto_diag_restore_failed)
     }
     LaunchedEffect(start) {
         if (start == 0L) { live = null; liveStatus = "off"; return@LaunchedEffect }
@@ -105,7 +107,7 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
             RawDiagnosticLog.stop()
             SystemDiagnosticBuffer.stop()
             start = 0L
-            message = context.getString(R.string.auto_diag_session_interrupted) + "\n" + restore()
+            message = resources.getString(R.string.auto_diag_session_interrupted) + "\n" + restore()
             return@LaunchedEffect
         }
         val began = start
@@ -153,11 +155,11 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                             // runtime acknowledgement by system_server.
                             val result = ZeroKeySettings.applyImported(settings.copy(diagnosticEnabled = true))
                             if (!(result.localSaved && result.remoteSynced)) {
-                                message = context.getString(R.string.auto_diag_save_failed)
+                                message = resources.getString(R.string.auto_diag_save_failed)
                                 if (!wasEnabled) {
                                     val rollback = ZeroKeySettings.applyImported(settings.copy(diagnosticEnabled = false))
-                                    message += "\n" + if (rollback.localSaved && rollback.remoteSynced) context.getString(R.string.auto_diag_auto_off)
-                                        else context.getString(R.string.auto_diag_restore_failed)
+                                    message += "\n" + if (rollback.localSaved && rollback.remoteSynced) resources.getString(R.string.auto_diag_auto_off)
+                                        else resources.getString(R.string.auto_diag_restore_failed)
                                 }
                                 return@Button
                             }
@@ -219,7 +221,7 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                             RawDiagnosticLog.stop()
                             SystemDiagnosticBuffer.stop()
                             start = 0L
-                            message = context.getString(R.string.auto_diag_during_reboot) + "\n" + restore()
+                            message = resources.getString(R.string.auto_diag_during_reboot) + "\n" + restore()
                             return@Button
                         }
                         busy = true
@@ -228,7 +230,7 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                         val raw = RawDiagnosticLog.stop()
                         val relay = SystemDiagnosticBuffer.stop()
                         val sessionMarkers = markers
-                        message = context.getString(R.string.auto_diag_loading)
+                        message = resources.getString(R.string.auto_diag_loading)
                         scope.launch {
                             try {
                                 delay(350) // let pending passive log writes reach logcat
@@ -244,7 +246,7 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                                     ActionRouteStatusLog.events(read.output + "\n" + streaming.text, began, ended)
                                 }
                                 val status = streaming.status
-                                report = context.getString(R.string.auto_diag_live_status, context.getString(liveStatusRes(status))) + "\n" +
+                                report = resources.getString(R.string.auto_diag_live_status, resources.getString(liveStatusRes(status))) + "\n" +
                                     buildAutoReport(context, combined, began, ended) + buildString {
                                         appendLine(); appendLine("system_relay_status=${relay.status} system_relay_truncated=${relay.truncated}")
                                         appendLine("=== Volume route status (logcat is unauthenticated; not proof of operation) ===")
@@ -276,7 +278,7 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                report = context.getString(R.string.auto_diag_analysis_error, e.javaClass.simpleName)
+                                report = resources.getString(R.string.auto_diag_analysis_error, e.javaClass.simpleName)
                             } finally {
                                 start = 0L
                                 message = restore()
@@ -290,7 +292,7 @@ internal fun AutoDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) 
                         RawDiagnosticLog.stop()
                         SystemDiagnosticBuffer.stop()
                         start = 0L
-                        message = context.getString(R.string.auto_diag_cancelled) + "\n" + restore()
+                        message = resources.getString(R.string.auto_diag_cancelled) + "\n" + restore()
                     }) { Text(stringResource(R.string.auto_diag_cancel)) }
                 }
                 if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)

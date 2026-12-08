@@ -3,12 +3,18 @@ package com.slimenull.customsidebuttonfunctions.xposed
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
+import com.slimenull.customsidebuttonfunctions.gesture.PhysicalKeyConfigurationPolicy
+import com.slimenull.customsidebuttonfunctions.gesture.RawKeyDemandSession
 import com.slimenull.customsidebuttonfunctions.model.PhysicalKey
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import com.slimenull.customsidebuttonfunctions.status.BridgeRuntimeProtocol as Status
 
 /** Passive readers for explicitly observed PLG110 candidates; does not grab evdev devices. */
 internal object MultiKeyRawReaders {
@@ -20,40 +26,102 @@ internal object MultiKeyRawReaders {
     }
     private fun startReader(bridge:MultiKeyPolicyBridge, name:String, expected:Int, key:PhysicalKey) {
         Thread({
-            while(true) {
+            var lastDiscoveryLog = -1L
+            try {
+            while(!bridge.isStopped()) {
+                var session:RawKeyDemandSession?=null
                 try {
                     val settings=SettingsReader.loadFreshOrNull()
-                    if(settings?.enabled!=true || !settings.multiKeyActionsEnabled) { Thread.sleep(1500); continue }
-                    val devices=File("/sys/class/input").listFiles()?.filter { it.name.matches(Regex("event[0-9]+")) &&
-                        runCatching { File(it,"device/name").readText().trim()==name }.getOrDefault(false) } ?: emptyList()
-                    if(devices.size!=1) { Thread.sleep(5000); continue }
-                    FileInputStream(File("/dev/input",devices.single().name)).use { stream ->
+                    if(!PhysicalKeyConfigurationPolicy.observes(settings,key)) {
+                        BridgeRuntimeStatus.source(name, Status.SourceState.IDLE)
+                        Thread.sleep(500)
+                        continue
+                    }
+                    BridgeRuntimeStatus.source(name, Status.SourceState.STARTING)
+                    val discovery = RawInputDiscovery.resolve(name)
+                    val event = discovery.event
+                    if(event == null) {
+                        BridgeRuntimeStatus.source(name, Status.SourceState.MISSING)
+                        val now = SystemClock.uptimeMillis()
+                        if (lastDiscoveryLog < 0 || now - lastDiscoveryLog >= 60_000) {
+                            lastDiscoveryLog = now
+                            XposedBridge.log("KeyLab input discovery: source=$name uid=${Process.myUid()} ${discovery.detail}")
+                        }
+                        // Recheck demand promptly even while this source is absent.
+                        Thread.sleep(500)
+                        continue
+                    }
+                    XposedBridge.log("KeyLab input resolved: source=$name event=$event via=${discovery.detail}")
+                    FileInputStream(File("/dev/input",event)).use { stream ->
+                        BridgeRuntimeStatus.source(name, Status.SourceState.READY)
                         val data=ByteArray(if(Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) 24 else 16)
-                        var held=false; var downTime=-1L
-                        while(true) {
+                        val input=RawKeyDemandSession()
+                        session=input
+                        val poll=StructPollfd().apply { fd=stream.fd; events=OsConstants.POLLIN.toShort() }
+                        var lastTime=-1L
+                        while(!bridge.isStopped()) {
+                            val required=PhysicalKeyConfigurationPolicy.observes(SettingsReader.loadFreshOrNull(),key)
+                            if(input.update(required)) bridge.cancelActions()
+                            if(!required && !input.held) {
+                                bridge.cancelActions()
+                                break
+                            }
+                            BridgeRuntimeStatus.source(name, if(required) Status.SourceState.READY else Status.SourceState.DRAINING)
+                            if(Os.poll(arrayOf(poll),500)==0) continue
+                            if(poll.revents.toInt() and (OsConstants.POLLERR or OsConstants.POLLHUP or OsConstants.POLLNVAL)!=0)
+                                throw java.io.EOFException()
                             var n=0; while(n<data.size) { val read=stream.read(data,n,data.size-n); if(read<=0) throw java.io.EOFException(); n+=read }
+                            val demandNow=PhysicalKeyConfigurationPolicy.observes(SettingsReader.loadFreshOrNull(),key)
+                            if(input.update(demandNow)) bridge.cancelActions()
+                            if(!demandNow && !input.held) {
+                                bridge.cancelActions()
+                                break
+                            }
                             val buf=ByteBuffer.wrap(data).order(ByteOrder.nativeOrder())
                             val sec=if(data.size==24) buf.long else buf.int.toLong()
                             val usec=if(data.size==24) buf.long else buf.int.toLong()
                             val type=buf.short.toInt() and 65535; val code=buf.short.toInt() and 65535; val value=buf.int
-                            if(type==0 && code==3) { bridge.fail(); break }
+                            if(type==0 && code==3) { bridge.fail(Status.Reason.STREAM_LOST); break }
                             if(type!=1 || code!=expected) continue
-                            if(sec<0 || sec>Long.MAX_VALUE/1000 || usec !in 0L..999999L) { bridge.fail(); break }
-                            val time=sec*1000+usec/1000
-                            if(SystemClock.uptimeMillis()-time !in 0L..500L) { bridge.fail(); break }
-                            val fresh=SettingsReader.loadFreshOrNull()
-                            if(fresh?.enabled!=true || !fresh.multiKeyActionsEnabled) { if(held) bridge.fail(); break }
-                            when(value) {
-                                1 -> { if(held){bridge.fail();break}; held=true;downTime=time;bridge.raw(key,true) }
-                                0 -> { if(!held || time<downTime){bridge.fail();break}; held=false;bridge.raw(key,false) }
-                                2 -> if(!held){bridge.fail();break}
-                                else -> { bridge.fail();break }
+                            val converted=InputEventTime.toUptimeMillis(sec,usec,SystemClock.uptimeMillis(),System.currentTimeMillis())
+                            val time=InputEventTime.acceptOrderedMillis(converted,lastTime)
+                            if(time==InputEventTime.INVALID) { bridge.fail(Status.Reason.INVALID_EVENT); break }
+                            lastTime=time
+                            // Keep draining releases across settings changes; the runtime
+                            // reloads settings and cancels actions without losing key ownership.
+                            when(input.observe(value,demandNow)) {
+                                RawKeyDemandSession.Edge.PRESS -> bridge.raw(key,true)
+                                RawKeyDemandSession.Edge.RELEASE -> bridge.raw(key,false)
+                                RawKeyDemandSession.Edge.IGNORE -> Unit
+                                RawKeyDemandSession.Edge.INVALID -> { bridge.fail();break }
                             }
                         }
                     }
-                } catch (_:InterruptedException) { Thread.currentThread().interrupt(); return@Thread }
-                catch (e:Throwable) { XposedBridge.log("KeyLab physical reader unavailable: ${e.javaClass.simpleName}") }
-                try { Thread.sleep(5000) } catch (_:InterruptedException) { return@Thread }
+                    if(!bridge.isStopped()) BridgeRuntimeStatus.source(name, Status.SourceState.IDLE)
+                } catch (_:InterruptedException) {
+                    bridge.fail(Status.Reason.INTERRUPTED)
+                    Thread.currentThread().interrupt()
+                    return@Thread
+                } catch (e:Throwable) {
+                    // Losing an input stream also loses the ability to prove key release.
+                    if(session?.held==true || PhysicalKeyConfigurationPolicy.observes(SettingsReader.loadFreshOrNull(),key)) {
+                        bridge.fail(Status.Reason.READER_UNAVAILABLE)
+                    } else {
+                        bridge.cancelActions()
+                        BridgeRuntimeStatus.source(name, Status.SourceState.IDLE)
+                    }
+                    XposedBridge.log("KeyLab physical reader unavailable: source=$name ${e.javaClass.simpleName}:${e.message}")
+                    if(bridge.isStopped()) return@Thread
+                }
+                if(bridge.isStopped()) return@Thread
+                try { Thread.sleep(500) } catch (_:InterruptedException) {
+                    bridge.fail(Status.Reason.INTERRUPTED)
+                    Thread.currentThread().interrupt()
+                    return@Thread
+                }
+            }
+            } finally {
+                BridgeRuntimeStatus.source(name, Status.SourceState.STOPPED)
             }
         },"keylab-raw-${key.name.lowercase()}").apply { isDaemon=true; start() }
     }

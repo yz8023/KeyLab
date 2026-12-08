@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.slimenull.customsidebuttonfunctions.gesture.LegacySideSettingsPolicy
 import com.slimenull.customsidebuttonfunctions.model.ActionType
 import com.slimenull.customsidebuttonfunctions.model.AppSettings
 import com.slimenull.customsidebuttonfunctions.model.CustomActionSettings
@@ -33,6 +34,7 @@ internal class SideKeyController {
     private var pendingSingle = false
     private var combinationTriggered = false
     private val combinationKeysDown = mutableSetOf<Int>()
+    // One value snapshot spans the entire click/double-click or Morse gesture.
     private var activeSettings = AppSettings()
     private var activeInteractive = true
     private var longRunnable: Runnable? = null
@@ -69,6 +71,17 @@ internal class SideKeyController {
         }
     }
 
+    private fun ensureSettingsCurrent(snapshot: AppSettings = activeSettings): Boolean {
+        if (LegacySideSettingsPolicy.isCurrent(snapshot, SettingsReader.loadFreshOrNull())) return true
+        // Gesture cancellation leaves DOWN/UP ownership with the upstream event gate.
+        cancel()
+        return false
+    }
+
+    private fun vibrateInstantCue(executor: ActionExecutor) {
+        if (ensureSettingsCurrent()) executor.vibrateInstantCue()
+    }
+
     /** Observe power without consuming it; immediately abandon pending side-key actions. */
     fun observePowerEvent(event: KeyEvent) {
         if (event.keyCode != KeyEvent.KEYCODE_POWER) return
@@ -85,8 +98,7 @@ internal class SideKeyController {
     /** Handles volume events while the side key is held for a configured combination. */
     fun onAuxiliaryKeyEvent(event: KeyEvent, executor: ActionExecutor): Boolean {
         synchronized(lock) {
-            val settings = SettingsReader.load()
-            if (!settings.enabled || settings.operationMode == OperationMode.DISABLED || powerHeld) return false
+            if (!ensureSettingsCurrent() || powerHeld) return false
             val action = when (event.keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> activeSettings.sideVolumeUpAction
                 KeyEvent.KEYCODE_VOLUME_DOWN -> activeSettings.sideVolumeDownAction
@@ -101,7 +113,9 @@ internal class SideKeyController {
                         longRunnable = null
                         resetClickState()
                         resetMorseState()
-                        executor.executeCombination(action, activeSettings.combinationVibrationEnabled)
+                        if (ensureSettingsCurrent()) {
+                            executor.executeCombination(action, activeSettings.combinationVibrationEnabled)
+                        }
                         return true
                     }
                     KeyEvent.ACTION_UP -> {
@@ -111,7 +125,7 @@ internal class SideKeyController {
                 return false
             }
             if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                if (settings.operationMode == OperationMode.MORSE && handleMorseAuxiliaryKey(event, executor, settings)) {
+                if (activeSettings.operationMode == OperationMode.MORSE && handleMorseAuxiliaryKey(event, executor, activeSettings)) {
                     return true
                 }
             }
@@ -141,8 +155,10 @@ internal class SideKeyController {
             morseFinishRunnable = null
             morseAuxiliaryDownAt[event.keyCode] = now
             morseAuxiliaryLongReached.remove(event.keyCode)
-            val runnable = Runnable {
-                synchronized(lock) {
+            val runnable = object : Runnable {
+                override fun run() = synchronized(lock) {
+                    if (morseAuxiliaryLongRunnables[event.keyCode] !== this) return@synchronized
+                    if (!ensureSettingsCurrent(settings)) return@synchronized
                     if (morseAuxiliaryDownAt[event.keyCode] == now &&
                         morseAuxiliaryLongReached.add(event.keyCode)
                     ) {
@@ -152,7 +168,7 @@ internal class SideKeyController {
                             settings
                         )
                         if (!result.vibrationExecuted && settings.morseLongVibrationEnabled) {
-                            executor.vibrateInstantCue()
+                            vibrateInstantCue(executor)
                         }
                     }
                 }
@@ -173,7 +189,7 @@ internal class SideKeyController {
                 settings
             )
             if (!result.vibrationExecuted && settings.morseLongVibrationEnabled) {
-                executor.vibrateInstantCue()
+                vibrateInstantCue(executor)
             }
         } else if (!longReached) {
             appendMorseSymbol(
@@ -191,7 +207,15 @@ internal class SideKeyController {
 
     fun onDown(settings: AppSettings, executor: ActionExecutor, interactive: Boolean) {
         synchronized(lock) {
-            if (!settings.enabled || settings.operationMode == OperationMode.DISABLED || pressed || powerHeld) return
+            if (!ensureSettingsCurrent(settings)) return
+            // Preserve the snapshot across a double click or a multi-key Morse sequence.
+            if ((pressed || pendingSingle || morseSequence.isNotEmpty() || morseAuxiliaryDownAt.isNotEmpty()) &&
+                !LegacySideSettingsPolicy.isCurrent(activeSettings, settings)
+            ) {
+                cancel()
+                return
+            }
+            if (pressed || powerHeld) return
             if (settings.operationMode == OperationMode.MORSE) {
                 resetClickState()
                 longRunnable?.let(handler::removeCallbacks)
@@ -213,20 +237,17 @@ internal class SideKeyController {
                 singleRunnable?.let(handler::removeCallbacks)
                 singleRunnable = null
             }
-            val runnable = Runnable {
-                synchronized(lock) {
+            val runnable = object : Runnable {
+                override fun run() = synchronized(lock) callback@ {
+                    if (longRunnable !== this) return@callback
+                    if (!ensureSettingsCurrent(settings)) return@callback
                     if (pressed && !longTriggered) {
-                        val current = SettingsReader.load()
-                        if (!current.enabled || current.operationMode != OperationMode.SIMPLE) {
-                            cancel()
-                            return@synchronized
-                        }
                         if (activeSettings.hasConfiguredCombination) {
                             // Keep the side key pending so a later volume/power key can form a
                             // combination. If no combination arrives, execute on side-key up.
                             longPressReached = true
                             if (activeSettings.vibrationEnabled && activeSettings.longAction != ActionType.NONE) {
-                                executor.vibrateInstantCue()
+                                vibrateInstantCue(executor)
                             }
                         } else {
                             longTriggered = true
@@ -234,11 +255,11 @@ internal class SideKeyController {
                                 activeSettings.longAction,
                                 activeSettings.longCustom,
                                 activeSettings,
-                            executor,
-                            activeInteractive,
-                            activeSettings.longWakeScreen,
-                            activeSettings.vibrationEnabled || activeSettings.longVibrationEnabled,
-                            activeSettings.longAllowScreenOff
+                                executor,
+                                activeInteractive,
+                                activeSettings.longWakeScreen,
+                                activeSettings.vibrationEnabled || activeSettings.longVibrationEnabled,
+                                activeSettings.longAllowScreenOff
                             )
                         }
                     }
@@ -251,11 +272,11 @@ internal class SideKeyController {
 
     fun onUp(settings: AppSettings, executor: ActionExecutor, interactive: Boolean) {
         synchronized(lock) {
-            if (!pressed) return
-            if (!settings.enabled || settings.operationMode != activeSettings.operationMode) {
+            if (!LegacySideSettingsPolicy.isCurrent(activeSettings, settings)) {
                 cancel()
                 return
             }
+            if (!ensureSettingsCurrent() || !pressed) return
             if (combinationTriggered) {
                 pressed = false
                 combinationTriggered = false
@@ -322,23 +343,22 @@ internal class SideKeyController {
                 return
             }
             pendingSingle = true
-            val runnable = Runnable {
-                synchronized(lock) {
+            val runnable = object : Runnable {
+                override fun run() = synchronized(lock) callback@ {
+                    if (singleRunnable !== this) return@callback
+                    if (!ensureSettingsCurrent(settings)) return@callback
                     if (pendingSingle) {
                         pendingSingle = false
-                        val current = SettingsReader.load()
-                        if (current.enabled && current.operationMode == OperationMode.SIMPLE) {
-                            execute(
-                                activeSettings.singleAction,
-                                activeSettings.singleCustom,
-                                activeSettings,
-                                executor,
-                                activeInteractive,
-                                activeSettings.singleWakeScreen,
-                                activeSettings.vibrationEnabled || activeSettings.singleVibrationEnabled,
-                                activeSettings.singleAllowScreenOff
-                            )
-                        }
+                        execute(
+                            activeSettings.singleAction,
+                            activeSettings.singleCustom,
+                            activeSettings,
+                            executor,
+                            activeInteractive,
+                            activeSettings.singleWakeScreen,
+                            activeSettings.vibrationEnabled || activeSettings.singleVibrationEnabled,
+                            activeSettings.singleAllowScreenOff
+                        )
                     }
                 }
             }
@@ -358,6 +378,7 @@ internal class SideKeyController {
         val now = SystemClock.uptimeMillis()
         if (morseSequence.isNotEmpty() && now - morseLastUpAt >= activeSettings.morseCommandWindowMs) {
             finishMorseSequence(executor)
+            if (!ensureSettingsCurrent(settings)) return
         }
         morseFinishRunnable?.let(handler::removeCallbacks)
         morseFinishRunnable = null
@@ -371,30 +392,28 @@ internal class SideKeyController {
         morseDownAt = now
         morseLongReached = false
         morseTriggeredWhilePressed = false
-        if (activeSettings.morsePressVibrationEnabled) executor.vibrateInstantCue()
+        if (activeSettings.morsePressVibrationEnabled) vibrateInstantCue(executor)
+        if (!pressed) return
 
         val runnable = object : Runnable {
             override fun run() {
                 synchronized(lock) {
-                    if (morseThresholdRunnable === this && pressed && !morseLongReached) {
-                        val current = SettingsReader.load()
-                        if (!current.enabled || current.operationMode != OperationMode.MORSE) {
-                            cancel()
-                            return@synchronized
-                        }
+                    if (morseThresholdRunnable !== this) return@synchronized
+                    if (!ensureSettingsCurrent(settings)) return@synchronized
+                    if (pressed && !morseLongReached) {
                         morseLongReached = true
                         val result = appendMorseSymbol(
                             '1',
                             executor,
-                            current,
-                            allowImmediate = !(current.hasConfiguredCombination && morseSequence.isEmpty())
+                            activeSettings,
+                            allowImmediate = !(activeSettings.hasConfiguredCombination && morseSequence.isEmpty())
                         )
                         if (result.commandExecuted) {
                             morseTriggeredWhilePressed = true
                             return@synchronized
                         }
                         if (!result.vibrationExecuted && activeSettings.morseLongVibrationEnabled) {
-                            executor.vibrateInstantCue()
+                            vibrateInstantCue(executor)
                         }
                     }
                 }
@@ -421,17 +440,17 @@ internal class SideKeyController {
         val now = SystemClock.uptimeMillis()
         val isLong = morseLongReached || now - morseDownAt >= activeSettings.morseLongPressMs
         if (isLong && !morseLongReached) {
-            val result = appendMorseSymbol('1', executor, SettingsReader.load())
+            val result = appendMorseSymbol('1', executor, activeSettings)
             if (!result.vibrationExecuted && activeSettings.morseLongVibrationEnabled) {
-                executor.vibrateInstantCue()
+                vibrateInstantCue(executor)
             }
         } else if (!morseLongReached) {
-            appendMorseSymbol('0', executor, SettingsReader.load())
+            appendMorseSymbol('0', executor, activeSettings)
         }
         activeInteractive = activeInteractive && interactive
         if (morseLongReached && MorseSequenceRuntimeState.active) {
             morseLastUpAt = now
-            scheduleMorseFinish(executor, SettingsReader.load())
+            scheduleMorseFinish(executor, activeSettings)
         }
     }
 
@@ -441,13 +460,10 @@ internal class SideKeyController {
         settings: AppSettings,
         allowImmediate: Boolean = true
     ): MorseAppendResult {
+        if (!ensureSettingsCurrent(settings)) return MorseAppendResult()
         morseSequence.append(symbol)
         MorseSequenceRuntimeState.active = true
         morseLastUpAt = SystemClock.uptimeMillis()
-        if (!settings.enabled || settings.operationMode != OperationMode.MORSE) {
-            resetMorseState()
-            return MorseAppendResult()
-        }
         val sequence = morseSequence.toString()
         val exactMatch = settings.morseBindings.any { it.sequence == sequence }
         val hasLongerMatch = settings.morseBindings.any {
@@ -470,11 +486,14 @@ internal class SideKeyController {
     }
 
     private fun scheduleMorseFinish(executor: ActionExecutor, settings: AppSettings) {
+        if (!ensureSettingsCurrent(settings)) return
         morseFinishRunnable?.let(handler::removeCallbacks)
         val runnable = object : Runnable {
             override fun run() {
                 synchronized(lock) {
-                    if (morseFinishRunnable === this && !pressed && morseAuxiliaryDownAt.isEmpty()) {
+                    if (morseFinishRunnable !== this) return@synchronized
+                    if (!ensureSettingsCurrent(settings)) return@synchronized
+                    if (!pressed && morseAuxiliaryDownAt.isEmpty()) {
                         finishMorseSequence(executor, settings)
                     }
                 }
@@ -484,14 +503,14 @@ internal class SideKeyController {
         handler.postDelayed(runnable, settings.morseCommandWindowMs)
     }
 
-    private fun finishMorseSequence(executor: ActionExecutor, settings: AppSettings = SettingsReader.load()) {
+    private fun finishMorseSequence(executor: ActionExecutor, settings: AppSettings = activeSettings) {
+        if (!ensureSettingsCurrent(settings)) return
         morseFinishRunnable?.let(handler::removeCallbacks)
         morseFinishRunnable = null
         val sequence = morseSequence.toString()
         morseSequence.clear()
         MorseSequenceRuntimeState.active = false
         if (sequence.isEmpty()) return
-        if (!settings.enabled || settings.operationMode != OperationMode.MORSE) return
         val binding = settings.morseBindings.firstOrNull { it.sequence == sequence }
         if (binding == null) {
             executor.notifyUnknownMorseSequence(settings)
@@ -533,9 +552,7 @@ internal class SideKeyController {
         vibrationEnabled: Boolean,
         allowScreenOff: Boolean = true // Morse retains its previous behavior for compatibility.
     ) {
-        // Do not execute a stale snapshot after a settings change while a timer was pending.
-        val current = SettingsReader.load()
-        if (!current.enabled || current != settings) return
+        if (!ensureSettingsCurrent(settings)) return
         if (action != ActionType.NONE && com.slimenull.customsidebuttonfunctions.gesture.ScreenOffPolicy.mayExecute(
                 interactive, executor.isInteractive(), allowScreenOff
             )) {

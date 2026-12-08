@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
+    <string name="chord_new">新建组合键</string>
+    <string name="chord_edit">编辑组合草稿</string>
+    <string name="chord_first">第一个键</string>
+    <string name="chord_second">第二个键</string>
+    <string name="chord_draft_hint">选择两个不同的键并配置动作，点击保存后生效。按下顺序相反属于同一组合；多个组合可以共享成员键。动作选为无并保存可清空已有组合。</string>
+    <string name="chord_saved_inactive">此组合可保存为草稿；运行时请在按键方案中启用四键。音量加减组合也可使用独立音量方案。</string>
+    <string name="chord_legacy_draft">当前旧方案保留使用。切换四键时需处理旧动作、摩斯、旧组合和光标互斥配置。</string>
+    <string name="chord_error_same">请选择两个不同的键。</string>
+    <string name="chord_error_occupied">该组合已占用，反向顺序也属于同一组合。请从已有组合列表进入编辑。</string>
+    <string name="chord_error_stale">组合配置已变化。草稿已保留，请重新载入后编辑，避免覆盖其他绑定。</string>
+    <string name="chord_error_legacy">当前启用路线与旧动作、摩斯、旧组合或光标配置冲突。请先在按键方案中处理。</string>
+    <string name="chord_error_empty">请选择一个动作以新建组合。</string>
+    <string name="chord_save">保存组合</string>
+    <string name="chord_reload">放弃草稿并重新载入</string>
+    <string name="chord_save_requested">已请求保存，请核对保存结果及配置同步提示。</string>
+    <string name="chord_saved">组合已保存；实际运行取决于当前方案、总开关和所需来源。</string>
+</resources>

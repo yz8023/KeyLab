@@ -60,7 +60,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -98,8 +97,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -108,14 +105,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
@@ -139,6 +133,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onSizeChanged
@@ -179,12 +174,8 @@ import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
 private val AppBackground: Color @Composable get() = com.zeroui.kit.theme.ZeroTheme.colors.page
-private val AppBlue = Color(0xFF347FE8)
-private val AppBlueDark = Color(0xFF1954A6)
-private val AppBlueSoft = Color(0xFFE7F1FF)
 private val AppText: Color @Composable get() = com.zeroui.kit.theme.ZeroTheme.colors.content
 private val AppMuted: Color @Composable get() = com.zeroui.kit.theme.ZeroTheme.colors.contentMuted
-private val AppGreen = Color(0xFF2DAE78)
 private const val PageShadeOpacity = 0.24f
 private const val PageSlideFraction = 0.25f
 private const val PageTransitionDurationMs = 350
@@ -213,7 +204,7 @@ private val activityPresets = listOf(
     )
 )
 
-private enum class GestureKind(
+internal enum class GestureKind(
     @get:StringRes val titleRes: Int,
     @get:StringRes val subtitleRes: Int,
     val defaultTitle: String
@@ -242,17 +233,20 @@ private val actionChoices = ActionType.entries.flatMap { action ->
 private val morseActionChoices = actionChoices
 
 class MainActivity : ComponentActivity() {
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        InAppDiagnosticBuffer.record(event)
-        return super.dispatchKeyEvent(event)
-    }
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(com.zeroui.template.data.LocaleHelper.wrap(newBase, com.zeroui.template.feature.settings.languageOf(newBase)))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val callback = window.callback
+        // Observe through the public window contract and preserve normal key dispatch.
+        window.callback = object : android.view.Window.Callback by callback {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                InAppDiagnosticBuffer.record(event)
+                return callback.dispatchKeyEvent(event)
+            }
+        }
         enableEdgeToEdge()
         setContent { com.zeroui.template.ZeroUIHost(this) }
         requestShizukuPermissionIfNeeded()
@@ -310,7 +304,7 @@ private fun GestureScreen(
                 item {
                     com.zeroui.kit.components.ListCard(margin) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Slider(value = sliderValue, onValueChange = { sliderValue = it }, valueRange = 100f..800f,
+                            com.zeroui.kit.components.Slider(value = sliderValue, onValueChange = { sliderValue = it }, valueRange = 100f..800f,
                                 onValueChangeFinished = {
                                     clickSound(view)
                                     val value = sliderValue.toLong()
@@ -452,11 +446,11 @@ private fun MorseTimingCard(title: String, value: Long, onChange: (Long) -> Unit
     var sliderValue by remember(value) {
         mutableFloatStateOf(value.coerceIn(100L, 800L).toFloat())
     }
-    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = com.zeroui.kit.theme.ZeroTheme.colors.card)) {
+    com.zeroui.kit.components.Card(cornerRadius = 14.dp, contentPadding = PaddingValues(0.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Slider(
+                com.zeroui.kit.components.Slider(
                     value = sliderValue,
                     onValueChange = { sliderValue = it },
                     onValueChangeFinished = { clickSound(view); onChange(sliderValue.toLong()) },
@@ -540,16 +534,17 @@ private fun MorseBindingEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (original == null) stringResource(R.string.dialog_add_command_title) else stringResource(R.string.dialog_edit_command_title),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
+                com.zeroui.kit.components.TextField(
                     value = sequence,
                     onValueChange = { sequence = it.filter { symbol -> symbol in "01uUdD" } },
-                    label = { Text(stringResource(R.string.morse_seq_label)) },
+                    label = stringResource(R.string.morse_seq_label),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
-                    isError = showError && errorRes != null,
-                    supportingText = if (showError && errorRes != null) { { Text(stringResource(errorRes)) } } else null,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (showError && errorRes != null) {
+                    Text(stringResource(errorRes), color = com.zeroui.kit.theme.ZeroTheme.colors.danger)
+                }
                 Column(modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -611,11 +606,11 @@ private fun MorseBindingEditorDialog(
                     com.zeroui.kit.components.ListCard { WindowActionEditor(custom) { custom = it } }
                 }
                 SectionLabel(stringResource(R.string.section_options))
-                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = com.zeroui.kit.theme.ZeroTheme.colors.card)) {
+                com.zeroui.kit.components.Card(cornerRadius = 14.dp, contentPadding = PaddingValues(0.dp)) {
                     Column(Modifier.padding(14.dp)) {
                         SettingSwitchRow(stringResource(R.string.option_wake_screen), null, wakeScreen) { wakeScreen = it }
                         if (!globalVibrationEnabled) {
-                            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Color(0xFFEAF0F7))
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = com.zeroui.kit.theme.ZeroTheme.colors.outline)
                             SettingSwitchRow(
                                 stringResource(R.string.option_vibrate_on_trigger),
                                 null,
@@ -648,16 +643,16 @@ private fun FeedbackScreen(settings: AppSettings, persist: (AppSettings) -> Unit
             item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.feedback_toast_notifications)) }
             item { com.zeroui.kit.components.ListCard(card) {
                 com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.feedback_show_toast), checked = settings.toastEnabled, onCheckedChange = { persist(settings.copy(toastEnabled = it)) })
-                OutlinedTextField(value = settings.toastText, onValueChange = { persist(settings.copy(toastText = it)) },
-                    label = { Text(stringResource(R.string.feedback_toast_message)) }, singleLine = true,
+                com.zeroui.kit.components.TextField(value = settings.toastText, onValueChange = { persist(settings.copy(toastText = it)) },
+                    label = stringResource(R.string.feedback_toast_message), singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
             } }
             item { Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { InfoCard(stringResource(R.string.feedback_toast_hint)) } }
             item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.feedback_unknown_morse_title)) }
             item { com.zeroui.kit.components.ListCard(card) {
                 com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.feedback_unknown_morse_toast_and_vibe), checked = settings.unknownMorseFeedbackEnabled, onCheckedChange = { persist(settings.copy(unknownMorseFeedbackEnabled = it)) })
-                OutlinedTextField(value = settings.unknownMorseToastText, onValueChange = { persist(settings.copy(unknownMorseToastText = it)) },
-                    label = { Text(stringResource(R.string.feedback_toast_message)) }, singleLine = true,
+                com.zeroui.kit.components.TextField(value = settings.unknownMorseToastText, onValueChange = { persist(settings.copy(unknownMorseToastText = it)) },
+                    label = stringResource(R.string.feedback_toast_message), singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
             } }
         }
@@ -665,7 +660,7 @@ private fun FeedbackScreen(settings: AppSettings, persist: (AppSettings) -> Unit
 }
 
 @Composable
-private fun OtherScreen(settings: AppSettings, persist: (AppSettings) -> Unit, back: () -> Unit) {
+private fun OtherScreen(settings: AppSettings, persist: (AppSettings) -> Unit, back: () -> Unit, inputSettings: Boolean = false) {
     var showDiagnostics by remember { mutableStateOf(false) }
     var showGuidedDiagnostics by remember { mutableStateOf(false) }
     var showAutoDiagnostics by rememberSaveable { mutableStateOf(false) }
@@ -673,14 +668,13 @@ private fun OtherScreen(settings: AppSettings, persist: (AppSettings) -> Unit, b
     if (showDiagnostics) DiagnosticLogDialog(settings) { showDiagnostics = false }
     if (showGuidedDiagnostics) GuidedDiagnosticDialog(settings) { showGuidedDiagnostics = false }
     val card = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-    val combos = SideKeyCombinationAction.entries
-    val comboNames = combos.map { stringResource(it.titleRes) }
     val modes = CursorControlMode.entries
     val modeNames = modes.map { stringResource(it.titleRes) }
     val actions = CursorLongPressAction.entries
     val actionNames = actions.map { stringResource(it.titleRes) }
-    com.zeroui.kit.components.ZeroPageFrame(title = stringResource(R.string.tab_other), onBack = back) { padding ->
+    com.zeroui.kit.components.ZeroPageFrame(title = stringResource(if (inputSettings) R.string.keylab_legacy_input_title else R.string.tab_other), onBack = back) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+            if (!inputSettings) {
             item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.diag_section)) }
             item { com.zeroui.kit.components.ListCard(card) {
                 com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.diag_enable), summary = stringResource(R.string.diag_description), checked = settings.diagnosticEnabled, onCheckedChange = { persist(settings.copy(diagnosticEnabled = it)) })
@@ -689,17 +683,17 @@ private fun OtherScreen(settings: AppSettings, persist: (AppSettings) -> Unit, b
                 com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.diag_view_logs), onClick = { showDiagnostics = true })
             } }
             item { Box(card) { InfoCard(stringResource(R.string.diag_hint)) } }
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.section_key_combinations)) }
+            } else {
             item { com.zeroui.kit.components.ListCard(card) {
-                com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.enable_key_combinations), checked = settings.combinationEnabled, onCheckedChange = { persist(settings.copy(combinationEnabled = it)) })
-                if (settings.combinationEnabled) {
-                    com.zeroui.kit.components.DropdownPreference(title = stringResource(R.string.combo_side_vol_up), items = comboNames, selectedIndex = combos.indexOf(settings.sideVolumeUpAction).coerceAtLeast(0), onSelectedIndexChange = { combos.getOrNull(it)?.let { choice -> persist(settings.copy(sideVolumeUpAction = choice)) } })
-                    com.zeroui.kit.components.DropdownPreference(title = stringResource(R.string.combo_side_vol_down), items = comboNames, selectedIndex = combos.indexOf(settings.sideVolumeDownAction).coerceAtLeast(0), onSelectedIndexChange = { combos.getOrNull(it)?.let { choice -> persist(settings.copy(sideVolumeDownAction = choice)) } })
-                    com.zeroui.kit.components.ListRow(title = stringResource(R.string.combo_side_power), summary = stringResource(R.string.combo_power_safety_disabled))
-                    com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.feedback_vibration), summary = stringResource(R.string.feedback_vibrate_on_combo), checked = settings.combinationVibrationEnabled, onCheckedChange = { persist(settings.copy(combinationVibrationEnabled = it)) })
+                com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.volume_observer_title),
+                    summary = stringResource(R.string.volume_observer_summary), checked = settings.standardVolumeShortcutsEnabled,
+                    enabled = com.slimenull.customsidebuttonfunctions.gesture.MultiKeySettingsPolicy.conflicts(settings).isEmpty(),
+                    onCheckedChange = { persist(settings.copy(standardVolumeShortcutsEnabled = it,
+                        cursorControlMode = if (it) CursorControlMode.DISABLED else settings.cursorControlMode)) })
+                if (com.slimenull.customsidebuttonfunctions.gesture.MultiKeySettingsPolicy.conflicts(settings).isNotEmpty()) {
+                    com.zeroui.kit.components.ListRow(title = stringResource(R.string.keylab_volume_conflict_hint))
                 }
             } }
-            item { Box(card) { InfoCard(stringResource(R.string.combo_hint)) } }
             item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.section_ime_cursor)) }
             item { com.zeroui.kit.components.ListCard(card) {
                 com.zeroui.kit.components.DropdownPreference(title = stringResource(R.string.cursor_vol_control), items = modeNames, selectedIndex = modes.indexOf(settings.cursorControlMode).coerceAtLeast(0), onSelectedIndexChange = { modes.getOrNull(it)?.let { choice -> persist(settings.copy(cursorControlMode = choice)) } })
@@ -712,7 +706,27 @@ private fun OtherScreen(settings: AppSettings, persist: (AppSettings) -> Unit, b
                 }
             } }
             item { Box(card) { InfoCard(stringResource(R.string.cursor_hint)) } }
+            }
         }
+    }
+}
+
+@Composable
+internal fun LegacyCombinationSettings(settings: AppSettings, persist: (AppSettings) -> Unit, card: Modifier) {
+    val combos = SideKeyCombinationAction.entries
+    val comboNames = combos.map { stringResource(it.titleRes) }
+    Column {
+        com.zeroui.kit.components.SectionTitle(stringResource(R.string.section_key_combinations))
+        com.zeroui.kit.components.ListCard(card) {
+            com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.enable_key_combinations), checked = settings.combinationEnabled, onCheckedChange = { persist(settings.copy(combinationEnabled = it)) })
+            if (settings.combinationEnabled) {
+                com.zeroui.kit.components.DropdownPreference(title = stringResource(R.string.combo_side_vol_up), items = comboNames, selectedIndex = combos.indexOf(settings.sideVolumeUpAction).coerceAtLeast(0), onSelectedIndexChange = { combos.getOrNull(it)?.let { choice -> persist(settings.copy(sideVolumeUpAction = choice)) } })
+                com.zeroui.kit.components.DropdownPreference(title = stringResource(R.string.combo_side_vol_down), items = comboNames, selectedIndex = combos.indexOf(settings.sideVolumeDownAction).coerceAtLeast(0), onSelectedIndexChange = { combos.getOrNull(it)?.let { choice -> persist(settings.copy(sideVolumeDownAction = choice)) } })
+                com.zeroui.kit.components.ListRow(title = stringResource(R.string.combo_side_power), summary = stringResource(R.string.combo_power_safety_disabled))
+                com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.feedback_vibration), summary = stringResource(R.string.feedback_vibrate_on_combo), checked = settings.combinationVibrationEnabled, onCheckedChange = { persist(settings.copy(combinationVibrationEnabled = it)) })
+            }
+        }
+        Box(card) { InfoCard(stringResource(R.string.combo_hint)) }
     }
 }
 
@@ -724,42 +738,18 @@ private fun SideKeyCombinationPicker(
     onSelect: (SideKeyCombinationAction) -> Unit
 ) {
     val view = LocalView.current
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth()
-                .clickable { clickSound(view); expanded = !expanded }
-                .background(Color(0xFFF3F7FC), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(selected.titleRes), style = MaterialTheme.typography.bodySmall, color = AppMuted)
-                }
-                Icon(Icons.Default.ExpandMore, contentDescription = stringResource(R.string.select_key_combo_action), tint = AppMuted)
+    val actions = SideKeyCombinationAction.entries
+    com.zeroui.kit.components.DropdownPreference(
+        title = title,
+        items = actions.map { stringResource(it.titleRes) },
+        selectedIndex = actions.indexOf(selected).coerceAtLeast(0),
+        onSelectedIndexChange = { index ->
+            actions.getOrNull(index)?.let { action ->
+                clickSound(view)
+                onSelect(action)
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            SideKeyCombinationAction.entries.forEach { action ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(action.titleRes)) },
-                    trailingIcon = if (action == selected) {
-                        { Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.label_selected), tint = AppBlue) }
-                    } else null,
-                    onClick = {
-                        clickSound(view)
-                        expanded = false
-                        onSelect(action)
-                    }
-                )
-            }
-        }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -769,48 +759,18 @@ private fun CursorLongPressPicker(
     onSelect: (CursorLongPressAction) -> Unit
 ) {
     val view = LocalView.current
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth()
-                .clickable { clickSound(view); expanded = !expanded }
-                .background(Color(0xFFF3F7FC), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.cursor_long_press_action), fontWeight = FontWeight.SemiBold)
-                    Text(
-                        stringResource(selected.titleRes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(Icons.Default.ExpandMore, contentDescription = stringResource(R.string.select_long_press_action), tint = AppMuted)
+    val actions = CursorLongPressAction.entries
+    com.zeroui.kit.components.DropdownPreference(
+        title = stringResource(R.string.cursor_long_press_action),
+        items = actions.map { stringResource(it.titleRes) },
+        selectedIndex = actions.indexOf(selected).coerceAtLeast(0),
+        onSelectedIndexChange = { index ->
+            actions.getOrNull(index)?.let { action ->
+                clickSound(view)
+                onSelect(action)
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            CursorLongPressAction.entries.forEach { action ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(action.titleRes)) },
-                    trailingIcon = if (action == selected) {
-                        { Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.label_selected), tint = AppBlue) }
-                    } else null,
-                    onClick = {
-                        clickSound(view)
-                        expanded = false
-                        onSelect(action)
-                    }
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -829,7 +789,7 @@ private fun CursorTimingSetting(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Slider(
+            com.zeroui.kit.components.Slider(
                 value = sliderValue,
                 onValueChange = { sliderValue = it },
                 onValueChangeFinished = {
@@ -870,14 +830,6 @@ private fun AdvancedScreen(settings: AppSettings, persist: (AppSettings) -> Unit
                 com.zeroui.kit.components.SwitchPreference(title = stringResource(R.string.advanced_wake_screen), summary = stringResource(R.string.advanced_wake_screen_desc), checked = settings.wakeScreenWhenOff, onCheckedChange = { persist(settings.copy(wakeScreenWhenOff = it)) })
                 com.zeroui.kit.components.ListRow(title = stringResource(R.string.advanced_key_event_source), summary = "Oplus StrategyActionButtonKeyLaunchApp")
             } }
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.advanced_input_device)) }
-            item { com.zeroui.kit.components.ListCard(card) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = settings.inputDevicePath, onValueChange = { persist(settings.copy(inputDevicePath = it)) }, label = { Text(stringResource(R.string.advanced_device_path)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    NumberField(settings.keyCode.toString(), stringResource(R.string.advanced_key_code)) { it.toIntOrNull()?.let { code -> persist(settings.copy(keyCode = code)) } }
-                }
-            } }
-            item { Box(card) { InfoCard(stringResource(R.string.advanced_device_hint)) } }
         }
     }
 }
@@ -1098,75 +1050,36 @@ private fun ActionPicker(
     onSelect: (ActionChoice) -> Unit
 ) {
     val view = LocalView.current
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = com.zeroui.kit.theme.ZeroTheme.colors.card),
-            modifier = Modifier.fillMaxWidth().clickable { clickSound(view); expanded = !expanded }
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconBadge(selected.icon, size = 34.dp, iconSize = 19.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(stringResource(selected.titleRes), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Icon(Icons.Default.ExpandMore, contentDescription = stringResource(R.string.cd_select_action), tint = AppMuted)
+    com.zeroui.kit.components.ListCard {
+        com.zeroui.kit.components.DropdownPreference(
+            title = stringResource(R.string.select_action_to_execute),
+            items = choices.map { stringResource(it.titleRes) },
+            selectedIndex = choices.indexOf(selected).coerceAtLeast(0),
+            startAction = { IconBadge(selected.icon, size = 34.dp, iconSize = 19.dp) },
+            onSelectedIndexChange = { index ->
+                choices.getOrNull(index)?.let { choice ->
+                    clickSound(view)
+                    onSelect(choice)
+                }
             }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            choices.forEach { choice ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(choice.titleRes)) },
-                    leadingIcon = { Icon(choice.icon, contentDescription = null) },
-                    trailingIcon = if (choice == selected) {
-                        { Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.cd_selected), tint = AppBlue) }
-                    } else null,
-                    onClick = {
-                        clickSound(view)
-                        expanded = false
-                        onSelect(choice)
-                    }
-                )
-            }
-        }
+        )
     }
 }
 
 @Composable
 private fun ActivityPresetPicker(onSelect: (ActivityPreset) -> Unit) {
     val view = LocalView.current
-    var expanded by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(
-            onClick = { clickSound(view); expanded = !expanded },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.load_preset), modifier = Modifier.weight(1f))
-            Icon(Icons.Default.ExpandMore, contentDescription = stringResource(R.string.cd_select_preset))
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            activityPresets.forEach { preset ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(preset.titleRes)) },
-                    onClick = {
-                        clickSound(view)
-                        expanded = false
-                        onSelect(preset)
-                    }
-                )
+    com.zeroui.kit.components.DropdownPreference(
+        title = stringResource(R.string.load_preset),
+        items = listOf(stringResource(R.string.load_preset)) + activityPresets.map { stringResource(it.titleRes) },
+        selectedIndex = 0,
+        onSelectedIndexChange = { index ->
+            activityPresets.getOrNull(index - 1)?.let { preset ->
+                clickSound(view)
+                onSelect(preset)
             }
         }
-    }
+    )
 }
 
 private fun loadInstalledApps(context: Context): List<InstalledApp> {
@@ -1223,10 +1136,10 @@ internal fun ActivityPackagePicker(
         }
     }
 
-    OutlinedTextField(
+    com.zeroui.kit.components.TextField(
         value = currentPackage,
         onValueChange = onSelect,
-        label = { Text(stringResource(R.string.field_package_name)) },
+        label = stringResource(R.string.field_package_name),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         trailingIcon = {
@@ -1239,7 +1152,7 @@ internal fun ActivityPackagePicker(
                     dialogVisible = true
                 }
             ) {
-                Icon(Icons.Default.Apps, contentDescription = stringResource(R.string.cd_select_app), tint = AppBlue)
+                Icon(Icons.Default.Apps, contentDescription = stringResource(R.string.cd_select_app), tint = com.zeroui.kit.theme.ZeroTheme.colors.accent)
             }
         }
     )
@@ -1250,12 +1163,12 @@ internal fun ActivityPackagePicker(
             title = { Text(stringResource(R.string.title_select_app)) },
             text = {
                 Column(Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
+                    com.zeroui.kit.components.TextField(
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text(stringResource(R.string.search_apps)) },
+                        label = stringResource(R.string.search_apps),
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
                     )
                     Spacer(Modifier.height(8.dp))
@@ -1319,10 +1232,10 @@ private fun CustomActionEditor(
         }
         ActionType.XIAOBU_SHORTCUT -> {
             ParameterCard(stringResource(R.string.title_xiaobu_shortcut)) {
-                OutlinedTextField(
+                com.zeroui.kit.components.TextField(
                     value = custom.xiaobuShortcutId,
                     onValueChange = { onChange(custom.copy(xiaobuShortcutId = it)) },
-                    label = { Text(stringResource(R.string.field_shortcut_id)) },
+                    label = stringResource(R.string.field_shortcut_id),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1340,8 +1253,8 @@ private fun CustomActionEditor(
                     onPicked = { onChange(custom.copy(activityPackage = it, activityClass = "", activityAction = "")) },
                     onSelect = { onChange(custom.copy(activityPackage = it)) }
                 )
-                OutlinedTextField(custom.activityClass, { onChange(custom.copy(activityClass = it)) }, label = { Text(stringResource(R.string.field_activity_class)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(custom.activityAction, { onChange(custom.copy(activityAction = it)) }, label = { Text(stringResource(R.string.field_intent_action)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                com.zeroui.kit.components.TextField(custom.activityClass, { onChange(custom.copy(activityClass = it)) }, label = stringResource(R.string.field_activity_class), singleLine = true, modifier = Modifier.fillMaxWidth())
+                com.zeroui.kit.components.TextField(custom.activityAction, { onChange(custom.copy(activityAction = it)) }, label = stringResource(R.string.field_intent_action), singleLine = true, modifier = Modifier.fillMaxWidth())
                 SettingSwitchRow(
                     title = stringResource(R.string.launch_in_small_window),
                     description = null,
@@ -1361,10 +1274,10 @@ private fun CustomActionEditor(
         }
         ActionType.CUSTOM_URL -> {
             ParameterCard(stringResource(R.string.title_url_scheme_parameters)) {
-                OutlinedTextField(
+                com.zeroui.kit.components.TextField(
                     value = custom.urlScheme,
                     onValueChange = { onChange(custom.copy(urlScheme = it)) },
-                    label = { Text(stringResource(R.string.field_url_scheme)) },
+                    label = stringResource(R.string.field_url_scheme),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1372,10 +1285,10 @@ private fun CustomActionEditor(
         }
         ActionType.SHELL_COMMAND -> {
             ParameterCard(stringResource(R.string.title_shell_parameters)) {
-                OutlinedTextField(
+                com.zeroui.kit.components.TextField(
                     value = custom.shellCommand,
                     onValueChange = { onChange(custom.copy(shellCommand = it)) },
-                    label = { Text(stringResource(R.string.field_shell_command)) },
+                    label = stringResource(R.string.field_shell_command),
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1394,7 +1307,7 @@ private fun CustomActionEditor(
 
 @Composable
 private fun ParameterCard(title: String, content: @Composable () -> Unit) {
-    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = com.zeroui.kit.theme.ZeroTheme.colors.card)) {
+    com.zeroui.kit.components.Card(cornerRadius = 14.dp, contentPadding = PaddingValues(0.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             content()
@@ -1417,6 +1330,7 @@ private val diagnosticSteps = listOf(
 @Composable
 private fun GuidedDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var startAt by rememberSaveable { mutableStateOf(0L) }
@@ -1431,7 +1345,7 @@ private fun GuidedDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit)
     val cameraComparison = GuidedLogParser.compareCameraFingerprints(
         fingerprint("camera_press"), fingerprint("camera_swipe_up"), fingerprint("camera_swipe_down")
     )
-    val comparisonMessage = context.getString(when (cameraComparison) {
+    val comparisonMessage = resources.getString(when (cameraComparison) {
         GuidedLogParser.Comparison.NOT_ENOUGH -> R.string.diag_camera_comparison_missing
         GuidedLogParser.Comparison.INDISTINGUISHABLE -> R.string.diag_camera_comparison_ambiguous
         GuidedLogParser.Comparison.DIFFERENT_CANDIDATES -> R.string.diag_camera_comparison_different
@@ -1552,6 +1466,7 @@ private fun GuidedDiagnosticDialog(settings: AppSettings, onDismiss: () -> Unit)
 @Composable
 private fun DiagnosticLogDialog(settings: AppSettings, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
@@ -1565,8 +1480,8 @@ private fun DiagnosticLogDialog(settings: AppSettings, onDismiss: () -> Unit) {
                             ?: error("Cannot open the selected file")
                         output.use { it.write(report.toByteArray(Charsets.UTF_8)) }
                     }
-                }.fold({ context.getString(R.string.diag_export_ok) },
-                    { context.getString(R.string.diag_export_failed, it.message ?: it.javaClass.simpleName) })
+                }.fold({ resources.getString(R.string.diag_export_ok) },
+                    { resources.getString(R.string.diag_export_failed, it.message ?: it.javaClass.simpleName) })
             }
         }
     }
@@ -1585,7 +1500,7 @@ private fun DiagnosticLogDialog(settings: AppSettings, onDismiss: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !loading, onClick = {
                         loading = true
-                        status = context.getString(R.string.diag_loading)
+                        status = resources.getString(R.string.diag_loading)
                         android.util.Log.i("KeyLabDiag", "diagnostic viewer requested")
                         scope.launch {
                             val serviceBound = XposedServiceManager.isModuleActive
@@ -1598,9 +1513,9 @@ private fun DiagnosticLogDialog(settings: AppSettings, onDismiss: () -> Unit) {
                                 appendLine("custom_key_master_enabled=${settings.enabled}")
                                 appendLine("result=${result.status}")
                                 appendLine()
-                                append(result.output.ifBlank { context.getString(R.string.diag_empty_log) })
+                                append(result.output.ifBlank { resources.getString(R.string.diag_empty_log) })
                             }
-                            status = context.getString(R.string.diag_read_finished)
+                            status = resources.getString(R.string.diag_read_finished)
                             loading = false
                         }
                     }) { Text(stringResource(R.string.diag_refresh)) }
@@ -1632,14 +1547,14 @@ private fun SettingSwitchRow(
                     color = AppMuted)
             }
         }
-        Switch(checked, { clickSound(view); onCheckedChange(it) })
+        com.zeroui.kit.components.Switch(checked, { clickSound(view); onCheckedChange(it) })
     }
 }
 
 @Composable
 private fun IconBadge(icon: ImageVector, size: androidx.compose.ui.unit.Dp = 40.dp, iconSize: androidx.compose.ui.unit.Dp = 21.dp) {
-    Box(Modifier.size(size).background(AppBlueSoft, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = AppBlueDark, modifier = Modifier.size(iconSize))
+    Box(Modifier.size(size).background(com.zeroui.kit.theme.ZeroTheme.colors.accentContainer, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = com.zeroui.kit.theme.ZeroTheme.colors.onAccentContainer, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -1650,11 +1565,13 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun InfoCard(text: String) {
-    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF3FF))) {
+    val colors = com.zeroui.kit.theme.ZeroTheme.colors
+    com.zeroui.kit.components.Card(color = colors.accentContainer, contentColor = colors.onAccentContainer,
+        cornerRadius = 14.dp, contentPadding = PaddingValues(0.dp)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Info, contentDescription = null, tint = AppBlue)
+            Icon(Icons.Default.Info, contentDescription = null, tint = colors.onAccentContainer)
             Spacer(Modifier.width(8.dp))
-            Text(text, style = MaterialTheme.typography.bodySmall, color = AppBlueDark)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onAccentContainer)
         }
     }
 }
@@ -1676,12 +1593,14 @@ private fun TimeValueEditor(
         if (committed != value) onChange(committed)
     }
 
-    BasicTextField(
+    com.zeroui.kit.components.TextField(
         value = text,
         onValueChange = { input ->
             text = input.filter(Char::isDigit).take(6)
         },
         singleLine = true,
+        label = suffix,
+        insideMargin = androidx.compose.ui.unit.DpSize(8.dp, 8.dp),
         textStyle = MaterialTheme.typography.labelMedium.copy(color = AppText),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = {
@@ -1689,31 +1608,17 @@ private fun TimeValueEditor(
             focusManager.clearFocus()
         }),
         modifier = Modifier
-            .width(54.dp)
-            .height(32.dp)
-            .onFocusChanged { state -> if (!state.isFocused) commit() },
-        decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFFF3F7FC), RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFFD6E1EC), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.weight(1f)) { innerTextField() }
-                Text(suffix, style = MaterialTheme.typography.labelSmall, color = AppMuted)
-            }
-        }
+            .width(88.dp)
+            .onFocusChanged { state -> if (!state.isFocused) commit() }
     )
 }
 
 @Composable
 private fun NumberField(value: String, label: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
+    com.zeroui.kit.components.TextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = label,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth()
@@ -1820,8 +1725,19 @@ internal object ZeroKeySettings {
     private var lastWarningAt = 0L
     var syncWarning by mutableStateOf<Int?>(null)
         private set
-    fun load(context: Context): AppSettings = value ?: SettingsStore.load(context).also { initial ->
+    private fun read(context: Context): AppSettings {
+        val stored = SettingsStore.load(context)
+        val normalized = com.slimenull.customsidebuttonfunctions.gesture.MultiKeySettingsPolicy.normalize(stored)
+        if (normalized != stored) {
+            save(normalized)
+            return value ?: stored
+        }
+        return stored
+    }
+    fun load(context: Context): AppSettings = value ?: run {
         applicationContext = context.applicationContext
+        read(context)
+    }.also { initial ->
         value = initial
         if (!listeningForBind) {
             listeningForBind = true
@@ -1830,13 +1746,14 @@ internal object ZeroKeySettings {
             // settings from remote storage. Re-read the latest local snapshot on
             // the UI thread instead of leaving an obsolete default in the screen.
             XposedServiceManager.registerBindListener {
-                Handler(Looper.getMainLooper()).post { value = SettingsStore.load(application) }
+                Handler(Looper.getMainLooper()).post { value = read(application) }
             }
         }
     }
     fun save(next: AppSettings) {
-        val result = SettingsStore.saveChecked(next)
-        if (result.localSaved) value = next
+        val normalized = com.slimenull.customsidebuttonfunctions.gesture.MultiKeySettingsPolicy.normalize(next)
+        val result = SettingsStore.saveChecked(normalized)
+        if (result.localSaved) value = normalized
         val warning = when {
             !result.localSaved -> R.string.sync_local_failed
             !result.remoteSynced -> R.string.sync_remote_failed
@@ -1850,8 +1767,9 @@ internal object ZeroKeySettings {
         syncWarning = warning
     }
     fun applyImported(next: AppSettings): SettingsStore.SaveResult {
-        val result = SettingsStore.saveChecked(next)
-        if (result.localSaved) value = next
+        val normalized = com.slimenull.customsidebuttonfunctions.gesture.MultiKeySettingsPolicy.normalize(next)
+        val result = SettingsStore.saveChecked(normalized)
+        if (result.localSaved) value = normalized
         return result
     }
 }
@@ -1859,96 +1777,38 @@ internal object ZeroKeySettings {
 /** Application-specific home implemented with ZeroUI's page and preference components. */
 @Composable
 fun ZeroKeyHome(bottomInset: Dp, openDetail: (String) -> Unit) {
-    val context = LocalContext.current
-    val settings = ZeroKeySettings.load(context)
-    val modes = OperationMode.entries
-    val modeNames = modes.map { stringResource(it.titleRes) }
+    com.zeroui.template.feature.main.KeyLabHomeScreen(bottomInset, openDetail)
+}
+
+/** Operational tools; all input configuration lives in the key workspace. */
+@Composable
+fun ZeroKeyTools(bottomInset: Dp, openDetail: (String) -> Unit) {
     val card = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
     com.zeroui.kit.components.ZeroPageFrame(
-        title = stringResource(R.string.zero_key_title), bottomInset = bottomInset
+        title = stringResource(R.string.keylab_tab_tools), bottomInset = bottomInset
     ) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.zero_key_status_section)) }
-            item {
-                com.zeroui.kit.components.ListCard(card) {
-                    com.zeroui.kit.components.SwitchPreference(
-                        title = stringResource(R.string.zero_key_enable),
-                        summary = stringResource(R.string.zero_key_enable_summary),
-                        checked = settings.enabled,
-                        onCheckedChange = { ZeroKeySettings.save(settings.copy(enabled = it)) },
-                        startAction = { com.zeroui.kit.components.PreferenceIcon(com.zeroui.kit.components.SettingIcons.tune) }
-                    )
-                }
-            }
-            item { Box(card) { SystemRuntimeStatusCard() } }
-            ZeroKeySettings.syncWarning?.let { warning ->
-                item { com.zeroui.kit.components.ListCard(card) { com.zeroui.kit.components.ListRow(title = stringResource(warning)) } }
-            }
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.physical_section)) }
-            item { com.zeroui.kit.components.ListCard(card) {
-                listOf(
-                    "PHYSICAL_LEFT" to R.string.physical_left,
-                    "PHYSICAL_RIGHT" to R.string.physical_right,
-                    "PHYSICAL_VOLUME_UP" to R.string.physical_volume_up,
-                    "PHYSICAL_VOLUME_DOWN" to R.string.physical_volume_down
-                ).forEach { (route, label) ->
-                    val summary = if (route == "PHYSICAL_VOLUME_UP" || route == "PHYSICAL_VOLUME_DOWN")
-                        R.string.volume_observer_short else R.string.physical_draft_short
-                    com.zeroui.kit.components.ArrowPreference(title = stringResource(label), summary = stringResource(summary), onClick = { openDetail(route) })
-                }
-                com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.physical_chords_title), summary = stringResource(R.string.physical_chord_info), onClick = { openDetail("PHYSICAL_CHORDS") })
-            } }
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.physical_legacy_section)) }
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.section_operation_mode)) }
-            item {
-                com.zeroui.kit.components.ListCard(card) {
-                    com.zeroui.kit.components.DropdownPreference(
-                        title = stringResource(R.string.section_operation_mode), items = modeNames,
-                        selectedIndex = modes.indexOf(settings.operationMode).coerceAtLeast(0),
-                        onSelectedIndexChange = { index -> modes.getOrNull(index)?.let { ZeroKeySettings.save(settings.copy(operationMode = it)) } }
-                    )
-                }
-            }
-            if (settings.operationMode == OperationMode.SIMPLE) {
-                item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.zero_key_gestures)) }
-                item {
-                    com.zeroui.kit.components.ListCard(card) {
-                        for (kind in GestureKind.entries) {
-                            val action = selectedAction(kind, settings)
-                            val custom = selectedCustom(kind, settings)
-                            val title = if (action == ActionType.NONE) stringResource(R.string.not_configured)
-                                else if (action == ActionType.COMMON_FUNCTION) stringResource(custom.commonAction.titleRes)
-                                else stringResource(action.titleRes)
-                            com.zeroui.kit.components.ArrowPreference(
-                                title = stringResource(kind.titleRes), summary = title,
-                                onClick = { openDetail(kind.name) }
-                            )
-                        }
-                    }
-                }
-            }
-            if (settings.operationMode == OperationMode.MORSE) {
-                item { com.zeroui.kit.components.ListCard(card) {
-                    com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.morse_code_settings), onClick = { openDetail("MORSE") })
-                } }
-            }
-            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.section_other_settings)) }
+            item { com.zeroui.template.feature.main.KeyLabPageIntro(stringResource(R.string.keylab_tools_intro)) }
+            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.keylab_tools_actions)) }
             item {
                 com.zeroui.kit.components.ListCard(card) {
                     com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.setting_vibration_feedback), summary = stringResource(R.string.setting_vibration_feedback_desc), onClick = { openDetail("FEEDBACK") })
                     com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.setting_advanced), summary = stringResource(R.string.setting_advanced_desc), onClick = { openDetail("ADVANCED") })
-                    com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.backup_title), summary = stringResource(R.string.backup_summary), onClick = { openDetail("BACKUP") })
-                    com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.tab_other), summary = stringResource(R.string.zero_key_diagnostics_summary), onClick = { openDetail("OTHER") })
-                    com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.tab_about), onClick = { openDetail("ABOUT") })
                 }
             }
+            item { com.zeroui.kit.components.SectionTitle(stringResource(R.string.keylab_tools_maintenance)) }
+            item { com.zeroui.kit.components.ListCard(card) {
+                com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.tab_other), summary = stringResource(R.string.zero_key_diagnostics_summary), onClick = { openDetail("OTHER") })
+                com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.backup_title), summary = stringResource(R.string.backup_summary), onClick = { openDetail("BACKUP") })
+                com.zeroui.kit.components.ArrowPreference(title = stringResource(R.string.tab_about), onClick = { openDetail("ABOUT") })
+            } }
         }
     }
 }
 
 /** Existing functional editors hosted as destinations in the ZeroUI navigation stack. */
 @Composable
-fun ZeroKeyDetail(screen: String, onBack: () -> Unit) {
+fun ZeroKeyDetail(screen: String, openDetail: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val settings = ZeroKeySettings.load(context)
     val persist: (AppSettings) -> Unit = ZeroKeySettings::save
@@ -1960,18 +1820,27 @@ fun ZeroKeyDetail(screen: String, onBack: () -> Unit) {
         surfaceVariant = zero.card, onSurfaceVariant = zero.contentMuted, outline = zero.outline)
     MaterialTheme(colorScheme = colors) {
     if (screen == "PHYSICAL_CHORDS") {
-        PhysicalChordScreen(settings, persist, onBack)
+        PhysicalChordScreen(settings, persist, openDetail, onBack)
     } else if (screen.startsWith("PHYSICAL_")) {
         val key = runCatching { com.slimenull.customsidebuttonfunctions.model.PhysicalKey.valueOf(screen.removePrefix("PHYSICAL_")) }.getOrNull()
-        if (key == null) LaunchedEffect(screen) { onBack() } else PhysicalKeyScreen(key, settings, persist, onBack)
+        if (key == null) LaunchedEffect(screen) { onBack() }
+        else if (key == com.slimenull.customsidebuttonfunctions.model.PhysicalKey.LEFT && !settings.multiKeyActionsEnabled)
+            LegacySideScreen(settings, persist, openDetail, onBack)
+        else PhysicalKeyScreen(key, settings, persist, onBack)
     } else if (screen in listOf("SINGLE", "DOUBLE", "LONG")) {
-        GestureScreen(GestureKind.valueOf(screen), settings, persist, onBack)
+        if (settings.multiKeyActionsEnabled) KeyModeScreen(settings, persist, onBack)
+        else GestureScreen(GestureKind.valueOf(screen), settings, persist, onBack)
     } else if (screen == "FEEDBACK") {
         FeedbackScreen(settings, persist, onBack)
     } else if (screen == "BACKUP") {
         BackupScreen(settings, onBack)
     } else when (screen) {
-        "MORSE" -> MorseScreen(settings, persist, onBack)
+        "KEY_MODE" -> KeyModeScreen(settings, persist, onBack)
+        "LEGACY_SIDE" -> LegacySideScreen(settings, persist, openDetail, onBack)
+        "LEGACY_INPUT" -> if (settings.multiKeyActionsEnabled) KeyModeScreen(settings, persist, onBack)
+            else OtherScreen(settings, persist, onBack, inputSettings = true)
+        "MORSE" -> if (settings.multiKeyActionsEnabled) KeyModeScreen(settings, persist, onBack)
+            else MorseScreen(settings, persist, onBack)
         "ADVANCED" -> AdvancedScreen(settings, persist, onBack)
         "OTHER" -> OtherScreen(settings, persist, onBack)
         "ABOUT" -> Box(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding().navigationBarsPadding()) {

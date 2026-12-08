@@ -55,6 +55,19 @@ class PhysicalInputRuntimeTest {
         val h = Harness(); h.key(PhysicalKey.VOLUME_UP, true, 1); h.key(PhysicalKey.VOLUME_UP, false, 2)
         h.state = h.state!!.copy(enabled = false); h.run(402); assertTrue(h.output.isEmpty())
     }
+    @Test fun stoppedObservationCancelsHeldKeyLongPressAndStaleTimer() {
+        val h = Harness()
+        h.state = h.state!!.copy(physicalKeys = PhysicalKeyProfiles(left = PhysicalKeyProfile(
+            long = KeyBinding(ActionType.CAMERA), longPressMs = 300)))
+        h.key(PhysicalKey.LEFT, true, 1)
+        val callbacks = h.queue.jobs.map { it.callback }
+        h.time = 100
+        h.runtime.stop()
+        h.run(1000)
+        callbacks.forEach { it() }
+        assertTrue(h.output.isEmpty())
+        assertTrue(h.queue.jobs.all { it.cancelled })
+    }
     @Test fun unavailableSettingsCancelRatherThanRunOldAction() {
         val h = Harness(); h.key(PhysicalKey.VOLUME_UP, true, 1); h.key(PhysicalKey.VOLUME_UP, false, 2)
         h.state = null; h.run(402); assertTrue(h.output.isEmpty()); assertTrue(h.queue.jobs.all { it.cancelled })

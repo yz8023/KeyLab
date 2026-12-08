@@ -12,13 +12,16 @@ import top.yukonga.miuix.kmp.icon.extended.Settings
 /** Top-level tabs; [removable] tabs can be hidden from the navigation bar. */
 enum class MainTab(@StringRes val labelRes: Int, val removable: Boolean) {
     Home(R.string.zero_tab_home, false),
-    Components(R.string.zero_tab_components, true),
+    Keys(R.string.keylab_tab_keys, false),
+    // Keep the persisted Components name for existing navigation preferences.
+    Components(R.string.keylab_tab_tools, false),
     Settings(R.string.zero_tab_settings, false),
 }
 
 /** Icon of a tab. */
 fun mainTabIcon(tab: MainTab): ImageVector = when (tab) {
     MainTab.Home -> MiuixIcons.GridView
+    MainTab.Keys -> MiuixIcons.Layers
     MainTab.Components -> MiuixIcons.Layers
     MainTab.Settings -> MiuixIcons.Settings
 }
@@ -41,5 +44,7 @@ fun AppSettings.navLayout(): NavLayout {
     all.filterNot { it in saved || it in hidden }.forEach { tab ->
         order.add(all.indexOf(tab).coerceAtMost(order.size), tab)
     }
-    return NavLayout(order, hidden)
+    return NavLayout(listOf(MainTab.Home, MainTab.Keys) + order.filterNot {
+        it == MainTab.Home || it == MainTab.Keys
+    }, hidden)
 }

@@ -1,6 +1,6 @@
 package com.slimenull.customsidebuttonfunctions.model
 
-/** Stored multi-key configuration; only an opt-in standard-volume subset is wired. */
+/** Four physical inputs; configured actions determine which opt-in sources are needed. */
 enum class PhysicalKey { LEFT, RIGHT, VOLUME_UP, VOLUME_DOWN }
 
 data class KeyBinding(
