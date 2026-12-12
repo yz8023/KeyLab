@@ -1,0 +1,4 @@
+PASS: all 23 visible action IDs have dispatch support
+PASS: no gesture/touch/key injection API
+PASS: four direct window actions; MINI removed
+PASS: native right icon and direct provider/recorder entries

@@ -1,29 +1,36 @@
-# KeyLab：0.7.4（code 20）
+# KeyLab · 按键自定义原生设置页
 
-当前版本修复动作结果反馈、手电实际状态确认及隐藏任务记录失效处理，明确标识尚待适配的变焦草稿。包含此前按需输入来源、连续诊断、组合键和配置入口调整。发布说明见 `.monkeycode/docs/RELEASE_0.7.4.md`，逐项整改状态见 `.monkeycode/docs/REMEDIATION_0.7.3.md`。
+当前版本 **0.3.10-native-actions**，包名 `dev.keylab.nativepages`。
 
-下载：https://github.com/yz8023/KeyLab/releases/tag/v0.7.4 。版本使用固定 Release 证书；安装后完整重启设备并核对 system_server 加载版本。相机实际变焦后端、部分异步结果与厂商功能真机验收继续按整改清单推进。以下 rc2/rc1 内容为历史记录。
+本次以原生设置页模块替换仓库旧实现，旧代码保留在 Git 提交历史中。版本号采用当前模块自身版本序列，与旧仓库 0.7.x 不连续。当前 APK 是独立包，不覆盖旧包。
 
-> **本轮变更**：NEW-UI 四页布局、旧绑定及有效振动迁移、raw 时钟与电源释放修复、首页实时桥状态、小窗后台恢复及交换补偿。完整变化见 `.monkeycode/docs/RELEASE_0.7.2_RC2.md`。
+## 功能
+- 设置首页“快捷键”下方增加“快启键”，右侧使用系统原生 `magic_cube_ic_right` 图标。
+- 在原生 Spruce 设置页内配置左右键单次、双次和长按；左侧显示三项配置，右侧保留原生相机相关设置。
+- 双击、长按仅自定义执行；旧 ORIGINAL 按 NONE 处理，执行失败无系统动作回退。
+- 媒体、响铃、相机、手电筒、截屏、锁屏、控制中心、系统录音、常用功能、小布快捷指令、自定义 Activity/URI/Shell。
+- 四项小窗接口直调：切换小窗/全屏、移到后台、交换、恢复为全屏。没有模拟滑动、点击或按键注入。迷你收起已移除。
 
-> **rc2 发布验证**：168 个 Android 单测通过，Release 构建通过，完整 Release lint 为 0 errors、228 warnings、5 hints；APK v2 签名有效，版本和固定证书均已核验。发布入口：https://github.com/yz8023/KeyLab/releases/tag/v0.7.2-rc2 。
+## 安装
+1. 安装 Release APK，在 Vector/兼容 libxposed 的框架中启用模块。
+2. 作用域为 `com.oplus.gesture` 和 `com.android.settings`。
+3. 使用模块内“一键重启作用域（Root）”或自行重启这两个应用。
+4. 从系统设置或模块入口进入原生页面配置。小布快捷指令参数为真实 `tag`。
 
-> **2026-12-05 验证结果**：`:app:testDebugUnitTest` 通过 17 个测试类、164 个用例，失败/错误/跳过均为 0，包含 2 个新增音量路由回归；独立 Java 31 个入口通过（临时免清理 runner，使用相同生产及测试源码）。`:app:lintDebug` 为 0 errors、226 warnings、4 hints；`:app:assembleRelease` 与 `lintVitalRelease` 通过临时 init 以 unsigned 方式成功，终端 `term_1796504734262_14` 退出 0，耗时 9 分 46 秒，完整构建日志为 `/tmp/opencode/keylab-android/rc1-final-build.log`。
+## 构建
+此发布包使用 `build-local.sh` 构建，要求 JDK 21、Android 平台 android-37.0、Build Tools 37.0.0、Python 3。
 
-> **完整 Release lint**：2026-12-05，`:app:lintRelease` 成功，`lint-results-release.txt` 为 0 errors、220 warnings、4 hints；终端 `term_1796505370634_15` 退出 0，耗时 3 分 51 秒，日志 `/tmp/opencode/keylab-android/rc1-lint-release.log`。候选目录内 APK 元数据及签名检查已完成：包名 `com.arena.sidekeylab`，版本 `0.7.2-rc1` / 14，minSdk 26、targetSdk 35、compileSdk 37，语言 default/en/zh；签名检查符合 unsigned 预期。
+```sh
+export JAVA_HOME=/path/to/jdk21
+export ANDROID_HOME=/path/to/android-sdk
+sh build-local.sh
+```
 
-> **签名与验收**：rc2 使用新生成的固定 Release 签名，与旧版证书不同。后续构建复用工作区 `keystore/` 中的私钥与配置，公开附件提供证书及指纹；操作见 `.monkeycode/docs/RELEASE_SIGNING.md`。当前目标设备列表为空，自定义相机变焦、厂商窗口实际效果和紧急组合行为继续验收。以下 2026-12-05 记录对应历史 rc1。
+脚本在 `build/` 生成调试签名和 APK；仓库不含签名私钥。新生成密钥与已发布 APK 签名不同。Gradle 工程保留，完整 Gradle 构建未在本轮验证。
+依赖随源码提供：libxposed API/Service、DexKit、FlatBuffers、Kotlin stdlib；原生库当前仅 arm64-v8a。
 
-禁用状态下被动收到的非法音量事件已避免永久停止桥；已归属按压仍严格校验。中文资源声明 `tools:locale`，应用通过 `resourceConfigurations` 限定 en/zh，以供 lint 正确建立语言模型；较新的 `localeFilters` 单独使用仍无法过滤 lint。无效旧语言值回退为跟随系统。
+## 验证边界
+构建签名、安装包哈希、右侧图标加载、23个动作ID分支检查已通过；四项小窗实现观察到成功状态。录音/支付扫码/闪记/快捷指令新增接口已接入并核对入口，未逐项实际触发；实体按键和相机独立进程冲突抑制仍待实测。详见 `CHANGELOG.md`。
 
-KeyLab 是通过 Xposed/LSPosed 在 Android 系统框架中处理侧键动作的主模块。这个仓库不提供独立诊断应用。设置 UI 使用 Compose，项目还包含纯 JVM 测试。
-
-- [接手说明：需求、已知事实、风险、架构、构建和后续清单](项目接手说明.md)
-- [实验版本说明](实验版本说明.md)
-- 文档入口：`.monkeycode/docs/INDEX.md`；架构、接口与开发指南位于同目录。
-- 应用 ID：`com.arena.sidekeylab`；Kotlin/Java 命名空间：`com.slimenull.customsidebuttonfunctions`。
-- 需要 Java 21、Gradle 9.3.1、Android SDK API 37；主模块 minSdk 26、targetSdk 35。
-- 检查命令：`./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`；纯 Java 测试入口为 `bash tests/run-pure-tests.sh`。当前 SDK/JDK 构建环境在 `/tmp/opencode/keylab-android`；rc2 使用正常 Release 签名配置，历史强制 unsigned 脚本仅用于验证。
-- 正式签名材料、设备日志和用户私有资料不在此仓库，请通过安全的私下渠道转交。
-
-许可及第三方说明见仓库中的 LICENSE 文件及 `THIRD_PARTY_NOTICES-ZeroUI.md`。
+## 许可与历史
+保留仓库原有许可文本和第三方声明；第三方依赖遵循各自许可。源码提交不含签名私钥、本机路径、缓存、个人配置或访问凭据。
