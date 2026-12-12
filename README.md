@@ -1,36 +1,66 @@
-# KeyLab · 按键自定义原生设置页
+# 按键自定义 · 原生设置页 0.4.4 正式版
 
-当前版本 **0.3.10-native-actions**，包名 `dev.keylab.nativepages`。
+包名：`dev.keylab.nativepages`；versionCode：27。
+作用域：`com.oplus.gesture`、`com.android.settings`。兼容性依据本机 ROM 实测，其他 ROM 需重新核对接口。
 
-本次以原生设置页模块替换仓库旧实现，旧代码保留在 Git 提交历史中。版本号采用当前模块自身版本序列，与旧仓库 0.7.x 不连续。当前 APK 是独立包，不覆盖旧包。
+## 本次更新
 
-## 功能
-- 设置首页“快捷键”下方增加“快启键”，右侧使用系统原生 `magic_cube_ic_right` 图标。
-- 在原生 Spruce 设置页内配置左右键单次、双次和长按；左侧显示三项配置，右侧保留原生相机相关设置。
-- 双击、长按仅自定义执行；旧 ORIGINAL 按 NONE 处理，执行失败无系统动作回退。
-- 媒体、响铃、相机、手电筒、截屏、锁屏、控制中心、系统录音、常用功能、小布快捷指令、自定义 Activity/URI/Shell。
-- 四项小窗接口直调：切换小窗/全屏、移到后台、交换、恢复为全屏。没有模拟滑动、点击或按键注入。迷你收起已移除。
+### 1. 当前应用直接转后台
+“当前应用转后台”和“当前应用后台 / 前台切换”改用 ROM 的 `moveTaskToBack`，不再先切小窗。全屏任务测试保持 `mode=1 / scenario=0`，不调用 `toggleFlexibleWindow`，从调用链上去掉缩窗及其阴影过渡。
 
-## 安装
-1. 安装 Release APK，在 Vector/兼容 libxposed 的框架中启用模块。
-2. 作用域为 `com.oplus.gesture` 和 `com.android.settings`。
-3. 使用模块内“一键重启作用域（Root）”或自行重启这两个应用。
-4. 从系统设置或模块入口进入原生页面配置。小布快捷指令参数为真实 `tag`。
+选择这两项动作时，新增“同时从最近任务中隐藏”：
+- 默认关闭：应用转后台，保留最近任务卡片；旧配置默认按此解释。
+- 开启：应用转后台并排除最近任务卡片，不结束应用、不清除任务。
+- 通过“恢复后台应用到前台”或切换动作恢复后，撤销本模块设置的卡片隐藏。
+- 保留一个待恢复任务；已有尚未恢复的后台任务时阻止覆盖记录。
+- 恢复记录保存至系统设置，手势进程重启后可恢复；记录仅在本次开机、原任务仍存在时有效。应用仍受系统内存回收策略影响。
+
+这里的“任务栏”按手机的“最近任务 / 多任务卡片”实现，不涉及其他应用自己绘制的桌面栏、Dock 或通知。
+原有独立小窗动作保留；只替换上述两个后台动作的实现，不主动修改用户已保存的按压配置。
+
+### 2. MT Bash 解释器预设
+Shell 高级设置新增“MT Bash”。选择后解释器保存为 `mt` 并选择 Root 身份：
+- 使用本机已安装的 `/data/user/0/bin.mt.plus/files/term/bin/bash`。
+- 通过 `nsenter -t 1 -m` 进入正确挂载环境，设置 MT 的 `PREFIX`、`PATH`、`LD_LIBRARY_PATH`。
+- 使用 `--noprofile --norc`，不读取终端启动脚本，不打开 MT 终端界面，不复制其可执行文件或用户数据。
+- 先在 MT 管理器安装终端环境；缺少运行环境会输出明确错误。
+- 默认解释器仍是系统 sh；MT 是新增可选预设。命令与 `.sh` 脚本均支持，超时、停止及回执机制沿用原实现。
+
+### 3. 模块入口不再遗留“手势体感”任务
+该任务名称属于原生按键设置页的宿主 `com.oplus.gesture`，并非另开一个手势主页面。
+从模块首页进入时：
+- 为临时页面标记 `dev.keylab.FROM_MODULE`，在最近任务中排除；退出到后台后移除该临时任务。
+- 只清理带模块入口标记的原生按键页，不停止手势服务，不处理系统其他设置页面。
+- 导入脚本调用系统文件选择器时暂缓清理；配置重建时也不误删。
+- 生命周期改为 `Application.ActivityLifecycleCallbacks`，修复原 `Activity.onPostResume` Hook 在部分调用链未触发的问题。
+
+0.4.3 的 Root 权限修复、运行时状态检测、SVG 首页图标和配置导入/导出继续保留。
+
+## 使用
+1. Vector / LSPosed 中启用本模块并配置两个作用域。
+2. 向模块本体授予 Root，以使用首页快捷打开、备份和作用域重启。
+3. 打开任一按键配置，选择“当前应用转后台”或“当前应用后台 / 前台切换”，按需勾选“同时从最近任务中隐藏”并保存。
+4. MT Bash 入口在 Shell 高级设置；选择预设后检查 Root 身份及 MT 终端环境。
+
+## 验证结果与范围
+- 同签名临时 instrumentation 在模块应用 UID 10688 下调用左右页面处理函数，记录 `NATIVE_PAGE_OK`、`MODULE_PAGE excluded=true` 和 `REMOVE_MODULE_TASK`。
+- 手势服务 UID 10280 下使用 DUMP 权限诊断通道，明确指定计算器原任务测试后台动作。确认 mode=1 / scenario=0、默认最近任务仍可见、开启选项后最近任务不返回该任务、恢复后重新出现。
+- 在隐藏期间重启手势进程，记录 `BACKGROUND_RECORD_RECOVERED`，同一 task 恢复成功。
+- 模块真实 ShellRunner 执行 MT 命令与脚本，均 `exit=0`，回执输出 `BASH=5.2.37(1)-release`、UID 0。
+- 选项编码、默认值、配置备份往返、MT 身份约束等模型测试通过；13 项基础静态检查及 0.4.4 定向静态回归通过。
+- 两作用域返回 v0.4.4 的实时状态；APK v2/v3 签名、安装包/交付包哈希核对通过。临时测试应用已卸载。
+- 未使用模拟点击、滑动或按键注入。以上是调用链与运行状态验证，实体按键、文件选择器视觉流程及动画体感仍需用户实测；未宣称所有历史动作完整回归。
 
 ## 构建
-此发布包使用 `build-local.sh` 构建，要求 JDK 21、Android 平台 android-37.0、Build Tools 37.0.0、Python 3。
 
 ```sh
-export JAVA_HOME=/path/to/jdk21
-export ANDROID_HOME=/path/to/android-sdk
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+export ANDROID_HOME=/opt/vector-build-sdk
 sh build-local.sh
+python3 tests/test_source.py
+python3 tests/test_release_044.py
 ```
 
-脚本在 `build/` 生成调试签名和 APK；仓库不含签名私钥。新生成密钥与已发布 APK 签名不同。Gradle 工程保留，完整 Gradle 构建未在本轮验证。
-依赖随源码提供：libxposed API/Service、DexKit、FlatBuffers、Kotlin stdlib；原生库当前仅 arm64-v8a。
-
-## 验证边界
-构建签名、安装包哈希、右侧图标加载、23个动作ID分支检查已通过；四项小窗实现观察到成功状态。录音/支付扫码/闪记/快捷指令新增接口已接入并核对入口，未逐项实际触发；实体按键和相机独立进程冲突抑制仍待实测。详见 `CHANGELOG.md`。
-
-## 许可与历史
-保留仓库原有许可文本和第三方声明；第三方依赖遵循各自许可。源码提交不含签名私钥、本机路径、缓存、个人配置或访问凭据。
+本地脚本依赖 SDK 的 `platforms/android-37.0/android.jar`、`build-tools/37.0.0/lib/d8.jar`、`apksigner.jar` 与 `$ANDROID_HOME/aapt2`。Gradle 工程保留，正式包以本地脚本产物为准。
+源码 ZIP 包含 Java、SVG、依赖 JAR、arm64 DexKit 库、构建脚本和本次测试源码；不含签名私钥、构建缓存与 `local.properties`。首次自行构建生成的新签名与交付包不同，覆盖安装需使用一致签名。
+第三方许可见 `vendor/`。

@@ -15,8 +15,26 @@ public class Entry extends XposedModule {
   try{
    if(!"com.oplus.gesture".equals(p.getPackageName())&&!"com.android.settings".equals(p.getPackageName()))return;
    Map<String,String> targets=DexResolver.resolve(p.getApplicationInfo(),getModuleApplicationInfo(),p.getClassLoader());
+   hook(Application.class.getDeclaredMethod("onCreate")).intercept(c->{Object r=c.proceed();try{RuntimeStatus.install((Application)c.getThisObject());}catch(Throwable e){Log.e(TAG,"status receiver",e);}return r;});
    if("com.oplus.gesture".equals(p.getPackageName())){
-    hook(Activity.class.getDeclaredMethod("onPostResume")).intercept(c->{Object r=c.proceed();Activity a=(Activity)c.getThisObject();String n=a.getClass().getName();if(n.equals(targets.get("right"))||n.equals(targets.get("left")))a.getWindow().getDecorView().post(()->{try{if(n.equals(targets.get("left"))){openKeyPage(a,"left");a.finish();return;}String side=a.getIntent().getStringExtra("dev.keylab.PAGE_SIDE");Pages.mount(a,"left".equals(side)?"left":"right");}catch(Throwable e){Log.e(TAG,"mount",e);}});return r;});
+    hook(Application.class.getDeclaredMethod("onCreate")).intercept(chain->{Object value=chain.proceed();Application app=(Application)chain.getThisObject();if("com.oplus.gesture".equals(Application.getProcessName())){PressureMode.start(app);WindowActions.install(app);}
+     app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
+      public void onActivityCreated(Activity a,Bundle b){}public void onActivityStarted(Activity a){}public void onActivityResumed(Activity a){}
+      public void onActivityPaused(Activity a){}public void onActivitySaveInstanceState(Activity a,Bundle b){}public void onActivityDestroyed(Activity a){}
+      public void onActivityPostResumed(Activity a){mountKeyPage(a,targets);}
+      public void onActivityStopped(Activity a){HostPages.stopped(a);}
+     });return value;});
+    // A singleTop host retains its original Intent. Recreate only when switching side,
+    // otherwise already-mounted preferences would still write the previous side's keys.
+    Class<?> routeClass=p.getClassLoader().loadClass(targets.get("right"));Method newIntent=null;
+    for(Class<?> k=routeClass;k!=null;k=k.getSuperclass()){try{newIntent=k.getDeclaredMethod("onNewIntent",android.content.Intent.class);break;}catch(NoSuchMethodException ignored){}}
+    if(newIntent!=null)hook(newIntent).intercept(c->{Object result=c.proceed();Activity a=(Activity)c.getThisObject();android.content.Intent incoming=(android.content.Intent)c.getArg(0);
+     if(a.getClass().getName().equals(targets.get("right"))){String side=incoming.getStringExtra("dev.keylab.PAGE_SIDE");if("left".equals(side)||"right".equals(side)){
+      String old=a.getIntent().getStringExtra("dev.keylab.PAGE_SIDE");a.setIntent(new android.content.Intent(incoming));
+      if(!side.equals(old)){Log.i(TAG,"PAGE_SIDE_RECREATE from="+old+" to="+side);a.recreate();}
+     }}return result;});
+    Method result=Activity.class.getDeclaredMethod("onActivityResult",int.class,int.class,android.content.Intent.class);
+    hook(result).intercept(c->{if(ShellEditor.result((Activity)c.getThisObject(),(Integer)c.getArg(0),(Integer)c.getArg(1),(android.content.Intent)c.getArg(2)))return null;return c.proceed();});
     String observer=targets.get("observer");
     if(observer!=null){Method event=p.getClassLoader().loadClass(observer).getDeclaredMethod("onKeyEvent",android.view.KeyEvent.class);
      hook(event).intercept(chain->{android.view.KeyEvent key=(android.view.KeyEvent)chain.getArg(0);Object receiver=chain.getThisObject();android.content.Context context=Actions.context(receiver);
@@ -39,6 +57,12 @@ public class Entry extends XposedModule {
     Log.i(TAG,"settings ordering hook installed");
    }
   }catch(Throwable e){Log.e(TAG,"install",e);}
+ }
+ void mountKeyPage(Activity a,Map<String,String> targets){
+  String n=a.getClass().getName();if(!n.equals(targets.get("right"))&&!n.equals(targets.get("left")))return;
+  a.getWindow().getDecorView().post(()->{try{if(a.isFinishing()||a.isDestroyed())return;if(n.equals(targets.get("left"))){openKeyPage(a,"left");a.finish();return;}
+   String side=a.getIntent().getStringExtra("dev.keylab.PAGE_SIDE");Pages.mount(a,"left".equals(side)?"left":"right");
+  }catch(Throwable e){Log.e(TAG,"mount",e);}});
  }
  void scanScreens(Activity activity){
   try{
@@ -70,11 +94,11 @@ public class Entry extends XposedModule {
   if(desc.contains("spruce"))return 2;
   if(desc.contains("actionbutton")||desc.contains("magic_cube"))return 1;return 0;
  }
- static android.content.Intent pageIntent(String side){
-  String component="com.oplus.gesture.sprucekey.SpruceSettingsActivity";
-  return new android.content.Intent().setComponent(new android.content.ComponentName("com.oplus.gesture",component)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra("dev.keylab.PAGE_SIDE",side).putExtra(":settings:oplus_from_main_page",true).putExtra("settings_from","0");
- }
- static void openKeyPage(android.content.Context context,String side){android.content.Intent intent=pageIntent(side);Log.i(TAG,"ROUTE_CLICK side="+side+" component="+intent.getComponent());context.startActivity(intent);}
+ static android.content.Intent pageIntent(String side){return PageRoutes.intent(side);}
+ static void openKeyPage(android.content.Context context,String side){android.content.Intent intent=pageIntent(side);
+  android.content.Context activity=context;while(activity instanceof android.content.ContextWrapper&&!(activity instanceof Activity)){android.content.Context base=((android.content.ContextWrapper)activity).getBaseContext();if(base==activity)break;activity=base;}
+  if(activity instanceof Activity)context=activity;else intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+  Log.i(TAG,"ROUTE_CLICK side="+side+" component="+intent.getComponent());context.startActivity(intent);}
  static void bindRoute(Object preference,String side)throws Exception{
   if(side.equals(routes.get(preference))){Object value=call(preference,"getIntent");if(value instanceof android.content.Intent&&pageIntent(side).getComponent().equals(((android.content.Intent)value).getComponent()))return;}
   call(preference,"setIntent",pageIntent(side));
@@ -107,8 +131,16 @@ public class Entry extends XposedModule {
    android.content.Context context=(android.content.Context)call(right,"getContext");
    int icon=context.getResources().getIdentifier("magic_cube_ic_right","drawable","com.android.settings");
    if(icon==0)throw new android.content.res.Resources.NotFoundException("magic_cube_ic_right");
-   call(right,"setIcon",context.getDrawable(icon));
-   rightIcons.add(right);Log.i(TAG,"ENTRY_ICON_OK side=right resource=magic_cube_ic_right");
+   android.graphics.drawable.Drawable source=context.getDrawable(icon);
+   Log.i(TAG,"ENTRY_ICON_SOURCE class="+source.getClass().getName());
+   // Inflate the native XML directly: themed Resources may return a vendor wrapper.
+   android.content.res.XmlResourceParser xml=context.getResources().getXml(icon);
+   try{source=android.graphics.drawable.Drawable.createFromXml(context.getResources(),xml,context.getTheme());}finally{xml.close();}
+   android.graphics.drawable.Drawable result=source;
+   if(source instanceof android.graphics.drawable.LayerDrawable)result=new KeyEntryIcon(context,source);
+   else Log.w(TAG,"ENTRY_ICON_NATIVE_PRESERVED class="+source.getClass().getName());
+   call(right,"setIcon",new FlippedIcon(result));
+   rightIcons.add(right);Log.i(TAG,"ENTRY_ICON_OK side=right resource=magic_cube_ic_right verticalFlip=true");
   }}catch(Throwable e){Log.e(TAG,"right entry icon",e);}
 
   bindRoute(right,"right");bindRoute(left,"left");
